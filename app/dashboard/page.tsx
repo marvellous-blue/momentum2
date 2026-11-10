@@ -1,6 +1,13 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth } from "@/lib/firebase";
+import { signOut } from "firebase/auth";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+
 import Image from "next/image";
 import {
   ArrowRight,
@@ -154,7 +161,6 @@ async function showNotification(
       await registration.showNotification(title, options);
       return;
     } catch {
-      
     }
   }
 
@@ -200,12 +206,34 @@ export default function DashboardPage() {
 
   const notifiedIds = useRef(new Set<string>());
 
+  const [checking, setChecking] = useState(true);
+  const [fullName, setFullName] = useState("");
+  const router = useRouter();
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        router.replace("/login");
+        return;
+      }
+
+      try {
+        const snap = await getDoc(doc(db, "users", user.uid));
+        if (snap.exists()) {
+          setFullName(snap.data().fullName || "");
+        }
+      } catch {
+      }
+
+      setChecking(false);
+    });
+
+    return () => unsubscribe();
+  }, [router]);
+
   useEffect(() => {
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {
-        // if  SW registration failed — mobile notifications will fall back
-        // gracefully there will be no need to surface this to the user.
-      });
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
   }, []);
 
@@ -537,15 +565,12 @@ export default function DashboardPage() {
         try {
           await navigator.serviceWorker?.ready;
         } catch {
-          // ignore — helper will fall back
         }
 
         showNotification("Momentum", {
           body: "Your browser notifications are working.",
           icon: "/images/momentum-logo.png",
-        }).catch(() => {
-          
-        });
+        }).catch(() => {});
       } else {
         setNotice(
           "Notifications were not enabled. Check your browser site settings."
@@ -750,6 +775,8 @@ export default function DashboardPage() {
   const isLastStep = tourStep === tourSteps.length - 1;
   const currentTourStep = tourSteps[tourStep];
 
+  if (checking) return null;
+
   return (
     <div className="relative min-h-screen bg-[var(--cream)] text-[var(--ink)]">
       <div className="flex min-h-screen">
@@ -796,6 +823,22 @@ export default function DashboardPage() {
             ))}
           </nav>
 
+          {fullName && (
+            <p className="mt-6 px-3 text-sm text-[var(--muted)]">
+              Signed in as <span className="font-semibold text-[var(--ink)]">{fullName}</span>
+            </p>
+          )}
+
+          <button
+            onClick={async () => {
+              await signOut(auth);
+              router.replace("/login");
+            }}
+            className="mt-4 flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-[var(--muted)] transition hover:bg-red-50 hover:text-red-600"
+          >
+            Log out
+          </button>
+
           <div className="mt-auto border-t border-[var(--deep-blue)]/10 pt-5">
             <p className="text-sm font-medium">One step at a time.</p>
             <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
@@ -825,7 +868,7 @@ export default function DashboardPage() {
 
               <div className="hidden lg:block">
                 <p className="text-xs text-[var(--muted)]">
-                  Your personal workspace
+                  {fullName ? `Welcome back, ${fullName}` : "Your personal workspace"}
                 </p>
                 <h1 className="mt-1 text-lg font-semibold">{section}</h1>
               </div>
@@ -882,6 +925,16 @@ export default function DashboardPage() {
                         </button>
                       ))}
 
+                      <button
+                        onClick={async () => {
+                          await signOut(auth);
+                          router.replace("/login");
+                        }}
+                        className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-red-600 hover:bg-red-50"
+                      >
+                        Log out
+                      </button>
+
                       <a
                         href="/"
                         className="mt-1 flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-[var(--teal)] hover:bg-[var(--deep-blue)]/5"
@@ -896,7 +949,9 @@ export default function DashboardPage() {
             </div>
 
             <div className="mt-4 lg:hidden">
-              <p className="text-xs text-[var(--muted)]">Your workspace</p>
+              <p className="text-xs text-[var(--muted)]">
+                {fullName ? `Welcome, ${fullName}` : "Your workspace"}
+              </p>
               <h1 className="mt-1 text-xl font-semibold">
                 {pageTitles[section]}
               </h1>
@@ -1411,7 +1466,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* tour guide */}
       {tourOpen && currentTourStep && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm sm:p-6"
