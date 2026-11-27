@@ -1,42 +1,49 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Reminder } from "@/lib/dashboard/types";
+import type { Reminder, Task } from "@/lib/dashboard/types";
 import { NOTIFIED_KEY } from "@/lib/dashboard/constants";
 import { showNotification } from "@/lib/dashboard/utils";
 
 type NotificationPermissionState = NotificationPermission | "unsupported";
 
+const TASK_NOTIFIED_KEY = "momentum_notified_tasks_v1";
+
 export function useNotifications({
   reminders,
+  tasks,
   loaded,
   permission,
   setPermission,
   setNotice,
 }: {
   reminders: Reminder[];
+  tasks: Task[];
   loaded: boolean;
   permission: NotificationPermissionState;
   setPermission: (p: NotificationPermissionState) => void;
   setNotice: (msg: string) => void;
 }) {
-  // IDs we have already notified for — persisted so refreshes don't re-fire.
-  const notifiedIds = useRef(new Set<string>());
+  const notifiedReminderIds = useRef(new Set<string>());
+  const notifiedTaskIds = useRef(new Set<string>());
 
-  // ---- Load previously-notified IDs from localStorage ----
+  // Load previously-notified IDs
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(NOTIFIED_KEY);
-      if (raw) {
-        const ids = JSON.parse(raw);
-        if (Array.isArray(ids)) notifiedIds.current = new Set(ids);
+      const rawR = localStorage.getItem(NOTIFIED_KEY);
+      if (rawR) {
+        const ids = JSON.parse(rawR);
+        if (Array.isArray(ids)) notifiedReminderIds.current = new Set(ids);
       }
-    } catch {
-      // ignore — a fresh Set is fine
-    }
+      const rawT = localStorage.getItem(TASK_NOTIFIED_KEY);
+      if (rawT) {
+        const ids = JSON.parse(rawT);
+        if (Array.isArray(ids)) notifiedTaskIds.current = new Set(ids);
+      }
+    } catch {}
   }, []);
 
-  // ---- Read current browser permission on mount ----
+  // Read permission
   useEffect(() => {
     if ("Notification" in window) {
       setPermission(Notification.permission);
@@ -45,28 +52,27 @@ export function useNotifications({
     }
   }, [setPermission]);
 
-  // ---- Poll reminders every 5s and fire when due ----
+  // Poll reminders + tasks for due items
   useEffect(() => {
     if (!loaded) return;
 
-    const checkReminders = () => {
+    const checkDue = () => {
       const now = Date.now();
-      let changed = false;
+      let changedR = false;
+      let changedT = false;
 
+      // --- Reminders ---
       reminders.forEach((reminder) => {
         const time = new Date(reminder.at).getTime();
-
         if (
           !reminder.done &&
           !Number.isNaN(time) &&
           time <= now &&
-          !notifiedIds.current.has(reminder.id)
+          !notifiedReminderIds.current.has(reminder.id)
         ) {
-          notifiedIds.current.add(reminder.id);
-          changed = true;
-
+          notifiedReminderIds.current.add(reminder.id);
+          changedR = true;
           setNotice(`Reminder due: ${reminder.title}`);
-
           if (
             "Notification" in window &&
             Notification.permission === "granted"
@@ -74,57 +80,85 @@ export function useNotifications({
             showNotification("Momentum reminder", {
               body: reminder.title,
               icon: "/images/momentum-logo.png",
-              tag: `momentum-${reminder.id}`,
-            }).catch(() => setNotice(`Reminder due: ${reminder.title}`));
+              tag: `momentum-reminder-${reminder.id}`,
+            }).catch(() => {});
           }
         }
       });
 
-      if (changed) {
+      // --- Tasks (due today, not done) ---
+      const todayKey = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+      tasks.forEach((task) => {
+        if (task.done) return;
+        if (!task.dueDate) return;
+        if (task.dueDate !== todayKey) return;
+        const key = `${task.id}-${todayKey}`;
+        if (notifiedTaskIds.current.has(key)) return;
+
+        // Fire once per day at/after 9am local time
+        const hour = new Date().getHours();
+        if (hour < 9) return;
+
+        notifiedTaskIds.current.add(key);
+        changedT = true;
+        setNotice(`Task due today: ${task.title}`);
+        if ("Notification" in window && Notification.permission === "granted") {
+          showNotification("Task due today", {
+            body: task.title,
+            icon: "/images/momentum-logo.png",
+            tag: `momentum-task-${key}`,
+          }).catch(() => {});
+        }
+      });
+
+      if (changedR) {
         try {
           localStorage.setItem(
             NOTIFIED_KEY,
-            JSON.stringify([...notifiedIds.current])
+            JSON.stringify([...notifiedReminderIds.current])
           );
-        } catch {
-          setNotice("A reminder notification could not be saved.");
-        }
+        } catch {}
+      }
+      if (changedT) {
+        try {
+          localStorage.setItem(
+            TASK_NOTIFIED_KEY,
+            JSON.stringify([...notifiedTaskIds.current])
+          );
+        } catch {}
       }
     };
 
-    checkReminders();
-    const interval = window.setInterval(checkReminders, 5000);
+    checkDue();
+    const interval = window.setInterval(checkDue, 30000);
 
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") checkReminders();
+    const onVis = () => {
+      if (document.visibilityState === "visible") checkDue();
     };
-    document.addEventListener("visibilitychange", onVisibilityChange);
+    document.addEventListener("visibilitychange", onVis);
 
     return () => {
       window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.removeEventListener("visibilitychange", onVis);
     };
-  }, [loaded, reminders, setNotice]);
+  }, [loaded, reminders, tasks, setNotice]);
 
-  // ---- Called by Header / RemindersSection button ----
   async function enableNotifications() {
     if (!("Notification" in window)) {
       setPermission("unsupported");
       setNotice("This browser does not support browser notifications.");
       return;
     }
-
     try {
       const result = await Notification.requestPermission();
       setPermission(result);
-
       if (result === "granted") {
         setNotice("Notifications enabled.");
         try {
           await navigator.serviceWorker?.ready;
         } catch {}
         showNotification("Momentum", {
-          body: "Your browser notifications are working.",
+          body: "Browser notifications are working.",
           icon: "/images/momentum-logo.png",
         }).catch(() => {});
       } else {
@@ -137,34 +171,25 @@ export function useNotifications({
     }
   }
 
-  // ---- Helpers used by reminder toggle/delete in DashboardPage ----
   function markNotified(id: string) {
-    notifiedIds.current.add(id);
+    notifiedReminderIds.current.add(id);
     try {
       localStorage.setItem(
         NOTIFIED_KEY,
-        JSON.stringify([...notifiedIds.current])
+        JSON.stringify([...notifiedReminderIds.current])
       );
-    } catch {
-      setNotice("Could not update reminder status.");
-    }
+    } catch {}
   }
 
   function clearNotified(id: string) {
-    notifiedIds.current.delete(id);
+    notifiedReminderIds.current.delete(id);
     try {
       localStorage.setItem(
         NOTIFIED_KEY,
-        JSON.stringify([...notifiedIds.current])
+        JSON.stringify([...notifiedReminderIds.current])
       );
-    } catch {
-      setNotice("Could not update saved reminder information.");
-    }
+    } catch {}
   }
 
-  return {
-    enableNotifications,
-    markNotified,
-    clearNotified,
-  };
+  return { enableNotifications, markNotified, clearNotified };
 }

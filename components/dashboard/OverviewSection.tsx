@@ -10,6 +10,7 @@ import type {
 import { formatDate, getPriorityLabel } from "@/lib/dashboard/utils";
 import { StatCard, EmptyState, DashboardList } from "./ui";
 import { TaskRow, ReminderRow } from "./Rows";
+import { WeeklyDigest } from "./WeeklyDigest";
 
 export function OverviewSection({
   tasks,
@@ -91,7 +92,10 @@ export function OverviewSection({
         />
       </div>
 
-      {/* NEXT UP hero */}
+      {/* Weekly digest */}
+      <WeeklyDigest tasks={tasks} notes={notes} />
+
+      {/* Next up hero */}
       <div className="overflow-hidden rounded-2xl border border-[var(--deep-blue)]/10">
         <div className="border-b border-[var(--deep-blue)]/10 px-5 py-3">
           <p className="text-xs font-semibold uppercase tracking-wider text-[var(--teal)]">

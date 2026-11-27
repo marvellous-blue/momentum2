@@ -4,6 +4,7 @@ import {
   Bell,
   Sparkles,
   FileText,
+  Users,
 } from "lucide-react";
 import type { Section } from "./types";
 
@@ -17,6 +18,7 @@ export const navigation: { name: Section; icon: typeof LayoutDashboard }[] = [
   { name: "Reminders", icon: Bell },
   { name: "Assistant", icon: Sparkles },
   { name: "Notes", icon: FileText },
+  { name: "Team", icon: Users },
 ];
 
 export const tourSteps: { section: Section; title: string; body: string }[] = [
@@ -50,6 +52,11 @@ export const tourSteps: { section: Section; title: string; body: string }[] = [
     title: "Save your ideas",
     body: "Write down thoughts before they get lost. Notes are saved in your browser, editable any time, and never leave your device.",
   },
+  {
+    section: "Team",
+    title: "See who's doing what",
+    body: "In a team workspace, the Team view shows each member's workload — how many tasks they have open, done, and overdue. The owner can also manage members here.",
+  },
 ];
 
 export const pageTitles: Record<Section, string> = {
@@ -58,4 +65,5 @@ export const pageTitles: Record<Section, string> = {
   Reminders: "Keep the important things in view.",
   Assistant: "Let's organise your thoughts.",
   Notes: "Keep your ideas somewhere safe.",
+  Team: "Who's doing what.",
 };

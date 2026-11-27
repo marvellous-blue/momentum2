@@ -1,5 +1,6 @@
 export type Priority = "high" | "normal" | "low";
-export type Section = "Overview" | "Tasks" | "Reminders" | "Assistant" | "Notes";
+export type Recurrence = "none" | "daily" | "weekly" | "monthly";
+export type Section = "Overview" | "Tasks" | "Reminders" | "Assistant" | "Notes" | "Team";
 export type WorkspaceType = "personal" | "team";
 
 export type Task = {
@@ -9,6 +10,11 @@ export type Task = {
   done: boolean;
   dueDate: string;
   createdBy?: string;
+  assignedTo?: string;
+  seenBy?: string[];
+  createdAt?: number;
+  completedAt?: number;
+  recurrence?: Recurrence;
 };
 
 export type Reminder = {
@@ -43,4 +49,25 @@ export type WorkspaceMember = {
   email: string;
   role: "owner" | "admin" | "member";
   joinedAt: number;
+};
+
+export type ActivityType =
+  | "task_added"
+  | "task_done"
+  | "task_deleted"
+  | "task_assigned"
+  | "reminder_added"
+  | "reminder_deleted"
+  | "note_added"
+  | "note_deleted";
+
+export type ActivityEntry = {
+  id: string;
+  type: ActivityType;
+  actorId: string;
+  actorName: string;
+  targetId: string;
+  targetTitle: string;
+  meta?: { assignedToName?: string };
+  createdAt: number;
 };

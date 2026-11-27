@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { Send, Sparkles } from "lucide-react";
-import type { Priority, Task } from "@/lib/dashboard/types";
+import type { Priority, Recurrence, Task } from "@/lib/dashboard/types";
 import { formatDate, getPriorityLabel } from "@/lib/dashboard/utils";
 import { PageIntro } from "./ui";
 
@@ -22,8 +22,13 @@ export function AssistantSection({
 }: {
   tasks: Task[];
   nextTask: Task | undefined;
-  onAddTask: (title: string, priority: Priority, dueDate: string) => void;
-  onAddNote: (title: string, body: string) => void;
+  onAddTask: (
+    title: string,
+    priority: Priority,
+    dueDate: string,
+    recurrence?: Recurrence
+  ) => void | Promise<void>;
+  onAddNote: (title: string, body: string) => void | Promise<void>;
   onGoToReminders: () => void;
 }) {
   const [assistantInput, setAssistantInput] = useState("");
@@ -41,7 +46,7 @@ export function AssistantSection({
       const title = input.slice("add task:".length).trim();
       if (!title) setAssistantReply("Write your task after “Add task:”.");
       else {
-        onAddTask(title, "normal", "");
+        onAddTask(title, "normal", "", "none");
         setAssistantReply(`Added “${title}” to your tasks.`);
       }
     } else if (

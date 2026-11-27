@@ -1,22 +1,33 @@
 import Image from "next/image";
 import { Bell, Menu, Sparkles } from "lucide-react";
-import type { Section } from "@/lib/dashboard/types";
+import type { ActivityEntry, Section } from "@/lib/dashboard/types";
 import { pageTitles } from "@/lib/dashboard/constants";
+import { ActivityFeed } from "./ActivityFeed";
 
 export function Header({
   section,
   fullName,
+  currentUid,
+  activities,
+  unreadCount,
+  onMarkActivitySeen,
   onOpenMobileMenu,
   onOpenTour,
   onEnableNotifications,
   notificationPermission,
+  isTeam,
 }: {
   section: Section;
   fullName: string;
+  currentUid: string;
+  activities: ActivityEntry[];
+  unreadCount: number;
+  onMarkActivitySeen: () => void;
   onOpenMobileMenu: () => void;
   onOpenTour: () => void;
   onEnableNotifications: () => void;
   notificationPermission: NotificationPermission | "unsupported";
+  isTeam: boolean;
 }) {
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--deep-blue)]/10 bg-[var(--white)]/95 px-4 py-4 backdrop-blur sm:px-7 lg:px-10">
@@ -39,20 +50,29 @@ export function Header({
         </div>
 
         <div className="flex items-center gap-2">
+          {isTeam && (
+            <ActivityFeed
+              activities={activities}
+              currentUid={currentUid}
+              unreadCount={unreadCount}
+              onMarkSeen={onMarkActivitySeen}
+            />
+          )}
+
           <button
             onClick={onOpenTour}
-            className="flex items-center gap-2 rounded-xl border border-[var(--deep-blue)]/15 px-3 py-2 text-sm transition hover:bg-[var(--deep-blue)]/5"
+            className="hidden items-center gap-2 rounded-xl border border-[var(--deep-blue)]/15 px-3 py-2 text-sm transition hover:bg-[var(--deep-blue)]/5 sm:flex"
           >
             <Sparkles size={16} className="text-[var(--teal)]" />
-            <span className="hidden sm:inline">Tour</span>
+            <span className="hidden md:inline">Tour</span>
           </button>
 
           <button
             onClick={onEnableNotifications}
-            className="flex items-center gap-2 rounded-xl border border-[var(--deep-blue)]/15 px-3 py-2 text-sm transition hover:bg-[var(--deep-blue)]/5"
+            className="hidden items-center gap-2 rounded-xl border border-[var(--deep-blue)]/15 px-3 py-2 text-sm transition hover:bg-[var(--deep-blue)]/5 md:flex"
           >
             <Bell size={17} />
-            <span className="hidden sm:inline">
+            <span className="hidden lg:inline">
               {notificationPermission === "granted"
                 ? "Notifications on"
                 : "Enable notifications"}

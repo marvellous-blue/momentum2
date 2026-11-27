@@ -5,6 +5,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit as firestoreLimit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -13,8 +15,11 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import type {
+  ActivityEntry,
+  ActivityType,
   Note,
   Priority,
+  Recurrence,
   Reminder,
   Task,
   Workspace,
@@ -23,8 +28,6 @@ import type {
 } from "./types";
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-// ---------- Workspaces ----------
 
 export function generateWorkspaceCode(name: string) {
   const prefix =
@@ -85,6 +88,7 @@ export async function createWorkspace(params: {
     workspaceId: wsRef.id,
     role: "owner",
     joinedAt: serverTimestamp(),
+    lastSeenActivityAt: serverTimestamp(),
   });
 
   await setDoc(
@@ -140,12 +144,17 @@ export async function joinWorkspace(
       workspaceId,
       role: "member",
       joinedAt: serverTimestamp(),
+      lastSeenActivityAt: serverTimestamp(),
     },
     { merge: true }
   );
 }
 
-// ---------- Members ----------
+function displayName(fullName: string, email: string) {
+  if (fullName && fullName.trim()) return fullName.trim();
+  if (email && email.includes("@")) return email.split("@")[0];
+  return "Member";
+}
 
 export async function getWorkspaceMembers(
   workspaceId: string
@@ -174,7 +183,7 @@ export async function getWorkspaceMembers(
       } catch {}
       return {
         uid,
-        name: name || "Unknown",
+        name: displayName(name, email),
         email,
         role: (data.role ?? "member") as "owner" | "admin" | "member",
         joinedAt: data.joinedAt?.toMillis?.() ?? 0,
@@ -183,6 +192,99 @@ export async function getWorkspaceMembers(
   );
 
   return results;
+}
+
+export async function renameWorkspace(
+  workspaceId: string,
+  newName: string
+): Promise<void> {
+  await updateDoc(doc(db, "workspaces", workspaceId), {
+    name: newName.trim(),
+  });
+}
+
+export async function removeMemberFromWorkspace(
+  workspaceId: string,
+  uid: string
+): Promise<void> {
+  await deleteDoc(doc(db, "workspaceMembers", `${workspaceId}_${uid}`));
+}
+
+// ---------- Activity ----------
+
+export async function loadActivity(
+  workspaceId: string,
+  max = 30
+): Promise<ActivityEntry[]> {
+  const snap = await getDocs(
+    query(
+      collection(db, "workspaces", workspaceId, "activity"),
+      orderBy("createdAt", "desc"),
+      firestoreLimit(max)
+    )
+  );
+
+  return snap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      type: data.type as ActivityType,
+      actorId: data.actorId ?? "",
+      actorName: data.actorName ?? "Member",
+      targetId: data.targetId ?? "",
+      targetTitle: data.targetTitle ?? "",
+      meta: data.meta ?? undefined,
+      createdAt: data.createdAt?.toMillis?.() ?? Date.now(),
+    } as ActivityEntry;
+  });
+}
+
+export async function logActivity(
+  workspaceId: string,
+  entry: {
+    type: ActivityType;
+    actorId: string;
+    actorName: string;
+    targetId: string;
+    targetTitle: string;
+    meta?: { assignedToName?: string };
+  }
+): Promise<void> {
+  await addDoc(collection(db, "workspaces", workspaceId, "activity"), {
+    type: entry.type,
+    actorId: entry.actorId,
+    actorName: entry.actorName,
+    targetId: entry.targetId,
+    targetTitle: entry.targetTitle,
+    meta: entry.meta ?? null,
+    createdAt: serverTimestamp(),
+  });
+}
+
+export async function getLastSeenActivityAt(
+  workspaceId: string,
+  uid: string
+): Promise<number> {
+  try {
+    const snap = await getDoc(
+      doc(db, "workspaceMembers", `${workspaceId}_${uid}`)
+    );
+    if (!snap.exists()) return 0;
+    return snap.data().lastSeenActivityAt?.toMillis?.() ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function markActivitySeen(
+  workspaceId: string,
+  uid: string
+): Promise<void> {
+  await setDoc(
+    doc(db, "workspaceMembers", `${workspaceId}_${uid}`),
+    { lastSeenActivityAt: serverTimestamp() },
+    { merge: true }
+  );
 }
 
 // ---------- Tasks ----------
@@ -201,6 +303,11 @@ export async function loadTasks(workspaceId: string): Promise<Task[]> {
       done: Boolean(data.done),
       dueDate: data.dueDate ?? "",
       createdBy: data.createdBy ?? undefined,
+      assignedTo: data.assignedTo ?? undefined,
+      seenBy: Array.isArray(data.seenBy) ? data.seenBy : [],
+      createdAt: data.createdAt?.toMillis?.() ?? undefined,
+      completedAt: data.completedAt?.toMillis?.() ?? undefined,
+      recurrence: (data.recurrence ?? "none") as Recurrence,
     } as Task;
   });
 
@@ -209,7 +316,12 @@ export async function loadTasks(workspaceId: string): Promise<Task[]> {
 
 export async function addTaskToWorkspace(
   workspaceId: string,
-  task: { title: string; priority: Priority; dueDate: string },
+  task: {
+    title: string;
+    priority: Priority;
+    dueDate: string;
+    recurrence?: Recurrence;
+  },
   uid: string
 ): Promise<Task> {
   const ref = await addDoc(
@@ -220,6 +332,9 @@ export async function addTaskToWorkspace(
       done: false,
       dueDate: task.dueDate,
       createdBy: uid,
+      assignedTo: null,
+      seenBy: [],
+      recurrence: task.recurrence ?? "none",
       createdAt: serverTimestamp(),
     }
   );
@@ -231,6 +346,11 @@ export async function addTaskToWorkspace(
     done: false,
     dueDate: task.dueDate,
     createdBy: uid,
+    assignedTo: undefined,
+    seenBy: [],
+    createdAt: Date.now(),
+    completedAt: undefined,
+    recurrence: task.recurrence ?? "none",
   };
 }
 
@@ -242,6 +362,10 @@ export async function updateTaskInWorkspace(
     priority: Priority;
     done: boolean;
     dueDate: string;
+    assignedTo: string | null;
+    seenBy: string[];
+    completedAt: any;
+    recurrence: Recurrence;
   }>
 ): Promise<void> {
   await updateDoc(doc(db, "workspaces", workspaceId, "tasks", taskId), patch);
@@ -252,6 +376,29 @@ export async function deleteTaskFromWorkspace(
   taskId: string
 ): Promise<void> {
   await deleteDoc(doc(db, "workspaces", workspaceId, "tasks", taskId));
+}
+
+export async function assignTaskInWorkspace(
+  workspaceId: string,
+  taskId: string,
+  assignedTo: string | null
+): Promise<void> {
+  await updateDoc(doc(db, "workspaces", workspaceId, "tasks", taskId), {
+    assignedTo,
+    seenBy: [],
+  });
+}
+
+export async function markTaskSeen(
+  workspaceId: string,
+  taskId: string,
+  currentSeenBy: string[],
+  uid: string
+): Promise<void> {
+  if (currentSeenBy.includes(uid)) return;
+  await updateDoc(doc(db, "workspaces", workspaceId, "tasks", taskId), {
+    seenBy: [...currentSeenBy, uid],
+  });
 }
 
 // ---------- Reminders ----------

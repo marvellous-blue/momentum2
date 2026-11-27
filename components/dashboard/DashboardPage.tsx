@@ -3,13 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, serverTimestamp } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { X } from "lucide-react";
 
 import type {
+  ActivityEntry,
   Note,
   Priority,
+  Recurrence,
   Reminder,
   Section,
   Task,
@@ -22,9 +24,15 @@ import {
   loadTasks,
   loadReminders,
   loadNotes,
+  loadActivity,
+  logActivity,
+  getLastSeenActivityAt,
+  markActivitySeen,
   addTaskToWorkspace,
   updateTaskInWorkspace,
   deleteTaskFromWorkspace,
+  assignTaskInWorkspace,
+  markTaskSeen,
   addReminderToWorkspace,
   updateReminderInWorkspace,
   deleteReminderFromWorkspace,
@@ -32,6 +40,8 @@ import {
   updateNoteInWorkspace,
   deleteNoteFromWorkspace,
   getWorkspaceMembers,
+  renameWorkspace,
+  removeMemberFromWorkspace,
 } from "@/lib/dashboard/firestore";
 
 import { Sidebar } from "./Sidebar";
@@ -43,11 +53,21 @@ import { TasksSection } from "./TasksSection";
 import { RemindersSection } from "./RemindersSection";
 import { AssistantSection } from "./AssistantSection";
 import { NotesSection } from "./NotesSection";
+import { TeamSection } from "./TeamSection";
 import { TeamBanner } from "./TeamBanner";
 import { ManageTeamModal } from "./ManageTeamModal";
 import { useNotifications } from "./Notification";
 import { WorkspaceSetup } from "./WorkspaceSetup";
 import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
+
+function nextDueDate(dueDate: string, recurrence: Recurrence): string {
+  const base = dueDate ? new Date(`${dueDate}T23:59:59`) : new Date();
+  const d = new Date(base);
+  if (recurrence === "daily") d.setDate(d.getDate() + 1);
+  else if (recurrence === "weekly") d.setDate(d.getDate() + 7);
+  else if (recurrence === "monthly") d.setDate(d.getDate() + 30);
+  return d.toISOString().slice(0, 10);
+}
 
 export default function DashboardPage() {
   const [section, setSection] = useState<Section>("Overview");
@@ -57,6 +77,8 @@ export default function DashboardPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [activities, setActivities] = useState<ActivityEntry[]>([]);
+  const [lastSeenAt, setLastSeenAt] = useState<number>(0);
 
   const [notice, setNotice] = useState("");
   const [notificationPermission, setNotificationPermission] =
@@ -81,6 +103,7 @@ export default function DashboardPage() {
     workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
 
   const isTeam = activeWorkspace?.type === "team";
+  const isOwner = activeWorkspace?.ownerId === uid;
 
   const memberMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -90,8 +113,17 @@ export default function DashboardPage() {
     return map;
   }, [members]);
 
+  const myName = memberMap[uid] || fullName || "Member";
+
+  const unreadCount = useMemo(() => {
+    return activities.filter(
+      (a) => a.actorId !== uid && a.createdAt > lastSeenAt
+    ).length;
+  }, [activities, uid, lastSeenAt]);
+
   const { enableNotifications, markNotified, clearNotified } = useNotifications({
     reminders,
+    tasks,
     loaded,
     permission: notificationPermission,
     setPermission: setNotificationPermission,
@@ -141,28 +173,58 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (!activeWorkspace) return;
+    if (!activeWorkspace || !uid) return;
 
     let cancelled = false;
     setLoaded(false);
     setTasks([]);
     setReminders([]);
     setNotes([]);
+    setActivities([]);
     setMembers([]);
 
     (async () => {
       try {
-        const [t, r, n, mem] = await Promise.all([
+        const [t, r, n, mem, act, seen] = await Promise.all([
           loadTasks(activeWorkspace.id),
           loadReminders(activeWorkspace.id),
           loadNotes(activeWorkspace.id),
           getWorkspaceMembers(activeWorkspace.id),
+          loadActivity(activeWorkspace.id),
+          getLastSeenActivityAt(activeWorkspace.id, uid),
         ]);
         if (cancelled) return;
         setTasks(t);
         setReminders(r);
         setNotes(n);
         setMembers(mem);
+        setActivities(act);
+        setLastSeenAt(seen);
+
+        const myAssigned = t.filter(
+          (task) =>
+            task.assignedTo === uid && !(task.seenBy ?? []).includes(uid)
+        );
+        if (myAssigned.length > 0) {
+          await Promise.all(
+            myAssigned.map((task) =>
+              markTaskSeen(
+                activeWorkspace.id,
+                task.id,
+                task.seenBy ?? [],
+                uid
+              ).catch(() => {})
+            )
+          );
+          setTasks((current) =>
+            current.map((task) =>
+              task.assignedTo === uid &&
+              !(task.seenBy ?? []).includes(uid)
+                ? { ...task, seenBy: [...(task.seenBy ?? []), uid] }
+                : task
+            )
+          );
+        }
       } catch {
         if (cancelled) return;
         setNotice("Could not load this workspace's data.");
@@ -174,12 +236,63 @@ export default function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeWorkspace?.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeWorkspace?.id, uid]);
+
+  async function refreshActivity() {
+    if (!activeWorkspace || !uid) return;
+    try {
+      const act = await loadActivity(activeWorkspace.id);
+      setActivities(act);
+    } catch {}
+  }
+
+  async function handleMarkActivitySeen() {
+    if (!activeWorkspace || !uid) return;
+    const now = Date.now();
+    setLastSeenAt(now);
+    try {
+      await markActivitySeen(activeWorkspace.id, uid);
+    } catch {}
+  }
+
+  async function handleRenameWorkspace(newName: string) {
+    if (!activeWorkspace || !isOwner) return;
+    const prev = activeWorkspace.name;
+    setWorkspaces((c) =>
+      c.map((w) => (w.id === activeWorkspace.id ? { ...w, name: newName } : w))
+    );
+    try {
+      await renameWorkspace(activeWorkspace.id, newName);
+      setNotice("Workspace renamed.");
+    } catch {
+      setWorkspaces((c) =>
+        c.map((w) =>
+          w.id === activeWorkspace.id ? { ...w, name: prev } : w
+        )
+      );
+      throw new Error("rename failed");
+    }
+  }
+
+  async function handleRemoveMember(memberUid: string) {
+    if (!activeWorkspace || !isOwner) return;
+    const backup = members;
+    setMembers((c) => c.filter((m) => m.uid !== memberUid));
+    try {
+      await removeMemberFromWorkspace(activeWorkspace.id, memberUid);
+      setNotice("Member removed.");
+    } catch {
+      setMembers(backup);
+      throw new Error("remove failed");
+    }
+  }
 
   async function handleAddTask(
     title: string,
     priority: Priority,
-    dueDate: string
+    dueDate: string,
+    recurrence: Recurrence = "none"
   ) {
     if (!activeWorkspace) return;
     const tempId = `temp-${Date.now()}`;
@@ -190,17 +303,30 @@ export default function DashboardPage() {
       dueDate,
       done: false,
       createdBy: uid,
+      seenBy: [],
+      createdAt: Date.now(),
+      recurrence,
     };
     setTasks((c) => [optimistic, ...c]);
 
     try {
       const saved = await addTaskToWorkspace(
         activeWorkspace.id,
-        { title, priority, dueDate },
+        { title, priority, dueDate, recurrence },
         uid
       );
       setTasks((c) => c.map((t) => (t.id === tempId ? saved : t)));
       setNotice("Task added.");
+      if (isTeam) {
+        await logActivity(activeWorkspace.id, {
+          type: "task_added",
+          actorId: uid,
+          actorName: myName,
+          targetId: saved.id,
+          targetTitle: saved.title,
+        }).catch(() => {});
+        refreshActivity();
+      }
     } catch {
       setTasks((c) => c.filter((t) => t.id !== tempId));
       setNotice("Could not save task. Please try again.");
@@ -212,12 +338,65 @@ export default function DashboardPage() {
     const task = tasks.find((t) => t.id === id);
     if (!task) return;
     const nextDone = !task.done;
-    setTasks((c) => c.map((t) => (t.id === id ? { ...t, done: nextDone } : t)));
+    const now = Date.now();
+
+    setTasks((c) =>
+      c.map((t) =>
+        t.id === id
+          ? { ...t, done: nextDone, completedAt: nextDone ? now : undefined }
+          : t
+      )
+    );
+
     try {
-      await updateTaskInWorkspace(activeWorkspace.id, id, { done: nextDone });
+      await updateTaskInWorkspace(activeWorkspace.id, id, {
+        done: nextDone,
+        completedAt: nextDone ? serverTimestamp() : null,
+      });
+
+      if (isTeam && nextDone && !task.done) {
+        await logActivity(activeWorkspace.id, {
+          type: "task_done",
+          actorId: uid,
+          actorName: myName,
+          targetId: id,
+          targetTitle: task.title,
+        }).catch(() => {});
+        refreshActivity();
+      }
+
+      if (nextDone && task.recurrence && task.recurrence !== "none") {
+        const nextDate = nextDueDate(task.dueDate, task.recurrence);
+        const newTask = await addTaskToWorkspace(
+          activeWorkspace.id,
+          {
+            title: task.title,
+            priority: task.priority,
+            dueDate: nextDate,
+            recurrence: task.recurrence,
+          },
+          uid
+        );
+        setTasks((c) => [newTask, ...c]);
+        if (isTeam) {
+          await logActivity(activeWorkspace.id, {
+            type: "task_added",
+            actorId: uid,
+            actorName: myName,
+            targetId: newTask.id,
+            targetTitle: `${newTask.title} (recurring)`,
+          }).catch(() => {});
+          refreshActivity();
+        }
+        setNotice(`Task completed. Next one due ${nextDate}.`);
+      }
     } catch {
       setTasks((c) =>
-        c.map((t) => (t.id === id ? { ...t, done: task.done } : t))
+        c.map((t) =>
+          t.id === id
+            ? { ...t, done: task.done, completedAt: task.completedAt }
+            : t
+        )
       );
       setNotice("Could not update task.");
     }
@@ -225,14 +404,64 @@ export default function DashboardPage() {
 
   async function handleDeleteTask(id: string) {
     if (!activeWorkspace) return;
+    const task = tasks.find((t) => t.id === id);
     const backup = tasks;
     setTasks((c) => c.filter((t) => t.id !== id));
     try {
       await deleteTaskFromWorkspace(activeWorkspace.id, id);
       setNotice("Task deleted.");
+      if (isTeam && task) {
+        await logActivity(activeWorkspace.id, {
+          type: "task_deleted",
+          actorId: uid,
+          actorName: myName,
+          targetId: id,
+          targetTitle: task.title,
+        }).catch(() => {});
+        refreshActivity();
+      }
     } catch {
       setTasks(backup);
       setNotice("Could not delete task.");
+    }
+  }
+
+  async function handleAssignTask(taskId: string, assignedTo: string | null) {
+    if (!activeWorkspace) return;
+    const prev = tasks.find((t) => t.id === taskId);
+    if (!prev) return;
+
+    const nextSeenBy = assignedTo === uid ? [uid] : [];
+
+    setTasks((c) =>
+      c.map((t) =>
+        t.id === taskId
+          ? { ...t, assignedTo: assignedTo ?? undefined, seenBy: nextSeenBy }
+          : t
+      )
+    );
+    try {
+      await assignTaskInWorkspace(activeWorkspace.id, taskId, assignedTo);
+      if (assignedTo === uid) {
+        await markTaskSeen(activeWorkspace.id, taskId, [], uid).catch(() => {});
+      }
+      setNotice(assignedTo ? "Task assigned." : "Assignment removed.");
+      if (isTeam && assignedTo) {
+        await logActivity(activeWorkspace.id, {
+          type: "task_assigned",
+          actorId: uid,
+          actorName: myName,
+          targetId: taskId,
+          targetTitle: prev.title,
+          meta: {
+            assignedToName: memberMap[assignedTo] ?? "someone",
+          },
+        }).catch(() => {});
+        refreshActivity();
+      }
+    } catch {
+      setTasks((c) => c.map((t) => (t.id === taskId ? prev : t)));
+      setNotice("Could not assign task.");
     }
   }
 
@@ -263,6 +492,16 @@ export default function DashboardPage() {
           .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
       );
       setNotice("Reminder saved.");
+      if (isTeam) {
+        await logActivity(activeWorkspace.id, {
+          type: "reminder_added",
+          actorId: uid,
+          actorName: myName,
+          targetId: saved.id,
+          targetTitle: saved.title,
+        }).catch(() => {});
+        refreshActivity();
+      }
     } catch {
       setReminders((c) => c.filter((r) => r.id !== tempId));
       setNotice("Could not save reminder.");
@@ -293,12 +532,23 @@ export default function DashboardPage() {
 
   async function handleDeleteReminder(id: string) {
     if (!activeWorkspace) return;
+    const reminder = reminders.find((r) => r.id === id);
     const backup = reminders;
     setReminders((c) => c.filter((r) => r.id !== id));
     clearNotified(id);
     try {
       await deleteReminderFromWorkspace(activeWorkspace.id, id);
       setNotice("Reminder deleted.");
+      if (isTeam && reminder) {
+        await logActivity(activeWorkspace.id, {
+          type: "reminder_deleted",
+          actorId: uid,
+          actorName: myName,
+          targetId: id,
+          targetTitle: reminder.title,
+        }).catch(() => {});
+        refreshActivity();
+      }
     } catch {
       setReminders(backup);
       setNotice("Could not delete reminder.");
@@ -324,6 +574,16 @@ export default function DashboardPage() {
       );
       setNotes((c) => c.map((n) => (n.id === tempId ? saved : n)));
       setNotice("Note saved.");
+      if (isTeam) {
+        await logActivity(activeWorkspace.id, {
+          type: "note_added",
+          actorId: uid,
+          actorName: myName,
+          targetId: saved.id,
+          targetTitle: saved.title,
+        }).catch(() => {});
+        refreshActivity();
+      }
     } catch {
       setNotes((c) => c.filter((n) => n.id !== tempId));
       setNotice("Could not save note.");
@@ -352,11 +612,22 @@ export default function DashboardPage() {
 
   async function handleDeleteNote(id: string) {
     if (!activeWorkspace) return;
+    const note = notes.find((n) => n.id === id);
     const backup = notes;
     setNotes((c) => c.filter((n) => n.id !== id));
     try {
       await deleteNoteFromWorkspace(activeWorkspace.id, id);
       setNotice("Note deleted.");
+      if (isTeam && note) {
+        await logActivity(activeWorkspace.id, {
+          type: "note_deleted",
+          actorId: uid,
+          actorName: myName,
+          targetId: id,
+          targetTitle: note.title,
+        }).catch(() => {});
+        refreshActivity();
+      }
     } catch {
       setNotes(backup);
       setNotice("Could not delete note.");
@@ -453,14 +724,19 @@ export default function DashboardPage() {
           <Header
             section={section}
             fullName={fullName}
+            currentUid={uid}
+            activities={activities}
+            unreadCount={unreadCount}
+            onMarkActivitySeen={handleMarkActivitySeen}
             onOpenMobileMenu={() => setMenuOpen(true)}
             onOpenTour={openTour}
             onEnableNotifications={enableNotifications}
             notificationPermission={notificationPermission}
+            isTeam={isTeam}
           />
 
           <section className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-7 sm:py-8 lg:px-10">
-            {isTeam && (
+            {isTeam && section !== "Team" && (
               <TeamBanner
                 workspace={activeWorkspace}
                 memberCount={members.length}
@@ -515,10 +791,14 @@ export default function DashboardPage() {
               <TasksSection
                 tasks={tasks}
                 isTeam={isTeam}
+                isOwner={isOwner}
+                uid={uid}
                 memberMap={memberMap}
+                members={members}
                 onAddTask={handleAddTask}
                 onToggleTask={handleToggleTask}
                 onDeleteTask={handleDeleteTask}
+                onAssignTask={handleAssignTask}
               />
             )}
 
@@ -555,6 +835,16 @@ export default function DashboardPage() {
                 onDeleteNote={handleDeleteNote}
               />
             )}
+
+            {section === "Team" && isTeam && (
+              <TeamSection
+                members={members}
+                tasks={tasks}
+                workspaceName={activeWorkspace.name}
+                currentUid={uid}
+                onManageTeam={() => setManageOpen(true)}
+              />
+            )}
           </section>
         </div>
       </div>
@@ -587,6 +877,10 @@ export default function DashboardPage() {
         members={members}
         workspaceName={activeWorkspace.name}
         workspaceCode={activeWorkspace.workspaceCode}
+        currentUid={uid}
+        isOwner={isOwner}
+        onRename={handleRenameWorkspace}
+        onRemoveMember={handleRemoveMember}
       />
 
       <TourModal

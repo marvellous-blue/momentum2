@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle, Clock3, Trash2, User } from "lucide-react";
+import { CheckCircle2, Circle, Clock3, Trash2, User, UserCheck } from "lucide-react";
 import type { Reminder, Task } from "@/lib/dashboard/types";
 import {
   formatDate,
@@ -32,6 +32,9 @@ export function TaskRow({
     ? new Date(`${task.dueDate}T23:59:59`).getTime()
     : Infinity;
   const overdue = !task.done && deadline < Date.now();
+
+  const assignee =
+    isTeam && task.assignedTo ? memberMap[task.assignedTo] ?? "Unknown" : null;
 
   return (
     <div className="flex items-start gap-3 border-b border-[var(--deep-blue)]/10 py-4 last:border-b-0">
@@ -69,6 +72,15 @@ export function TaskRow({
               <span className="inline-flex items-center gap-1">
                 <User size={11} />
                 {creatorLabel(task.createdBy, memberMap)}
+              </span>
+            </>
+          )}
+          {assignee && (
+            <>
+              <span>·</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--teal)]/10 px-2 py-0.5 font-medium text-[var(--teal)]">
+                <UserCheck size={11} />
+                {assignee}
               </span>
             </>
           )}
