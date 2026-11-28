@@ -1,4 +1,3 @@
-
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, Check, MoveRight } from "lucide-react";
@@ -7,32 +6,35 @@ const beliefs = [
   {
     number: "01",
     title: "Clarity before pressure",
-    text: "When everything feels important, it is hard to know where to begin. Momentum helps you see your tasks clearly and decide what needs attention first.",
+    text: "When everything feels important, it's hard to know where to begin. Momentum helps you and your team see tasks clearly and decide what needs attention first.",
   },
   {
     number: "02",
     title: "Small steps count",
-    text: "Progress does not have to happen all at once. Break your work into manageable steps and keep moving at your own pace.",
+    text: "Progress doesn't have to happen all at once. Break work into manageable steps — personal or shared — and keep moving at your own pace.",
   },
   {
     number: "03",
     title: "Real life comes first",
-    text: "Your plans should work with the time you have and the things you need to do. Momentum helps you organise your day around real life.",
+    text: "Plans should work with the time you have and the people around you. Momentum helps you organise your day around real life, not the other way around.",
   },
 ];
 
 const pillars = [
   {
     heading: "Clear Attention",
-    description: "See your tasks, reminders and notes in one organised space.",
+    description:
+      "Tasks, reminders and notes — personal or shared — in one organised space.",
   },
   {
-    heading: "Realistic Planning",
-    description: "Keep track of what needs doing without making your day more complicated.",
+    heading: "Real Teamwork",
+    description:
+      "Create a team workspace, invite people with a code, and assign work so everyone knows their part.",
   },
   {
     heading: "Steady Progress",
-    description: "Build consistency by focusing on what you can do next.",
+    description:
+      "See what's done, what's overdue, and what's next. Weekly digests keep the whole team aligned.",
   },
 ];
 
@@ -54,8 +56,9 @@ export default function About() {
               You don't need to have everything figured out to move forward.
             </h1>
             <p className="max-w-sm text-[15px] leading-7 text-[var(--muted)] lg:col-span-4 lg:self-end">
-              Momentum brings your tasks, plans and reminders into one place,
-              helping you focus on what needs your attention today.
+              Momentum brings tasks, plans and reminders into one place — for
+              you alone, or for your whole team — helping everyone focus on
+              what needs attention today.
             </p>
           </div>
 
@@ -105,8 +108,9 @@ export default function About() {
               style={{ fontFamily: "var(--heading-font)" }}
             >
               Deciding what deserves your attention shouldn't feel like another
-              task. Momentum brings your day into clearer view, so you can
-              organise what matters and make steady progress.
+              task. Momentum brings your day — and your team's — into clearer
+              view, so everyone can organise what matters and make steady
+              progress together.
             </h2>
             <div className="mt-8 flex items-center gap-3">
               <span className="h-px w-8 bg-[var(--mint)]" />
@@ -213,8 +217,8 @@ export default function About() {
                 Give your day a clearer direction.
               </h2>
               <p className="mt-4 max-w-lg text-sm leading-6 text-white/85">
-                Bring your tasks, reminders and notes together, and focus on
-                the next thing that matters.
+                Bring your tasks, reminders, notes and team together, and focus
+                on the next thing that matters.
               </p>
               <Link
                 href="/dashboard"
