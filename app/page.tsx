@@ -10,6 +10,7 @@ import {
   Play,
   Sparkles,
   Users,
+  Star,
 } from "lucide-react";
 
 const story = [
@@ -66,6 +67,24 @@ const features = [
   },
 ];
 
+const testimonials = [
+  {
+    quote: "Momentum helped our small student group stop losing track of who was doing what. The share code is a lifesaver.",
+    name: "Ada O.",
+    role: "Student Group Leader",
+  },
+  {
+    quote: "I freelance alone, but I still needed a quiet place to see my day. The weekly digest keeps me honest.",
+    name: "Tunde A.",
+    role: "Freelance Designer",
+  },
+  {
+    quote: "Assigning tasks and seeing that the person has actually seen them removes so much back-and-forth.",
+    name: "Sarah M.",
+    role: "Small Team Manager",
+  },
+];
+
 export default function Home() {
   return (
     <div className="bg-[var(--cream)] text-[var(--ink)]">
@@ -75,10 +94,16 @@ export default function Home() {
         <div className="pointer-events-none absolute -left-32 top-40 h-96 w-96 rounded-full bg-[var(--teal)]/10 blur-3xl" />
 
         <div className="relative mx-auto max-w-4xl text-center">
-          <p className="inline-flex items-center gap-2 rounded-full border border-[var(--deep-blue)]/15 bg-white/60 px-4 py-1.5 text-[11px] font-medium uppercase tracking-[0.18em] text-[var(--teal)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--teal)]" />
-            A workspace for you and your team
-          </p>
+          {/* 1. Say it's free + 2. Who it's for */}
+          <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
+            <p className="inline-flex items-center gap-2 rounded-full border border-[var(--deep-blue)]/15 bg-white/60 px-4 py-1.5 text-[11px] font-medium uppercase tracking-[0.18em] text-[var(--teal)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--teal)]" />
+              Free for individuals & small teams
+            </p>
+            <p className="inline-flex items-center gap-2 rounded-full border border-[var(--deep-blue)]/15 bg-white/60 px-4 py-1.5 text-[11px] font-medium uppercase tracking-[0.18em] text-[var(--muted)]">
+              Made for freelancers & student groups
+            </p>
+          </div>
 
           <h1
             className="mt-8 text-5xl leading-[0.95] tracking-tight text-[var(--deep-blue)] sm:text-6xl md:text-7xl lg:text-[5.5rem]"
@@ -108,6 +133,40 @@ export default function Home() {
             >
               <Play size={15} /> Watch the demo
             </a>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. SHOW SCREENSHOTS */}
+      <section className="relative px-6 pb-16 md:pb-24">
+        <div className="mx-auto max-w-6xl">
+          <div className="grid gap-6 md:grid-cols-2">
+            <div className="overflow-hidden rounded-2xl border border-[var(--deep-blue)]/10 bg-white p-2 shadow-sm">
+              <div className="relative aspect-[16/10] overflow-hidden rounded-xl bg-[var(--cream)]">
+                {/* Replace with your actual screenshot: /screenshots/overview.png */}
+                <Image
+                  src="/screenshots/overview.png" 
+                  alt="Momentum Overview screenshot"
+                  fill
+                  className="object-cover object-top"
+                  sizes="(max-width: 768px) 100vw, 50vw"
+                />
+              </div>
+              <p className="mt-3 text-center text-sm font-medium text-[var(--deep-blue)]">Your daily overview</p>
+            </div>
+            <div className="overflow-hidden rounded-2xl border border-[var(--deep-blue)]/10 bg-white p-2 shadow-sm">
+              <div className="relative aspect-[16/10] overflow-hidden rounded-xl bg-[var(--cream)]">
+                 {/* Replace with your actual screenshot: /screenshots/team.png */}
+                <Image
+                  src="/screenshots/team.png"
+                  alt="Momentum Team screenshot"
+                  fill
+                  className="object-cover object-top"
+                  sizes="(max-width: 768px) 100vw, 50vw"
+                />
+              </div>
+              <p className="mt-3 text-center text-sm font-medium text-[var(--deep-blue)]">See who's doing what</p>
+            </div>
           </div>
         </div>
       </section>
@@ -142,7 +201,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* DEMO VIDEO — big, framed, eye-catching */}
+      {/* DEMO VIDEO */}
       <section id="demo" className="scroll-mt-8 px-6 pb-16 md:pb-24">
         <div className="mx-auto max-w-6xl">
           <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-end">
@@ -183,16 +242,54 @@ export default function Home() {
               <p className="text-xs text-[var(--muted)]">
                 Momentum dashboard demonstration · ~1 min
               </p>
-              <p className="text-xs text-[var(--muted)]">
-                Best viewed with sound on 🔊
-              </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* FEATURES LIST */}
+      {/* 4. TESTIMONIALS */}
       <section className="border-y border-[var(--deep-blue)]/10 bg-[var(--white)]">
+        <div className="mx-auto max-w-6xl px-6 py-16 md:py-24">
+          <p className="text-center text-xs uppercase tracking-[0.2em] text-[var(--teal)]">
+            What people are saying
+          </p>
+          <h2
+            className="mx-auto mt-4 max-w-2xl text-center text-4xl leading-[1] text-[var(--deep-blue)] sm:text-5xl"
+            style={{ fontFamily: "var(--heading-font)" }}
+          >
+            Built for real work.
+          </h2>
+
+          <div className="mt-12 grid gap-6 md:grid-cols-3">
+            {testimonials.map((t, i) => (
+              <div key={i} className="rounded-2xl border border-[var(--deep-blue)]/10 bg-[var(--cream)] p-6">
+                <div className="flex gap-1 text-[var(--teal)]">
+                  <Star size={14} fill="currentColor" />
+                  <Star size={14} fill="currentColor" />
+                  <Star size={14} fill="currentColor" />
+                  <Star size={14} fill="currentColor" />
+                  <Star size={14} fill="currentColor" />
+                </div>
+                <p className="mt-4 text-sm leading-6 text-[var(--ink)]">
+                  "{t.quote}"
+                </p>
+                <div className="mt-6 flex items-center gap-3">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--teal)]/10 text-sm font-semibold text-[var(--teal)]">
+                    {t.name.charAt(0)}
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--deep-blue)]">{t.name}</p>
+                    <p className="text-xs text-[var(--muted)]">{t.role}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* FEATURES LIST */}
+      <section className="border-b border-[var(--deep-blue)]/10 bg-[var(--white)]">
         <div className="mx-auto max-w-6xl px-6 py-16 md:py-24">
           <p className="text-xs uppercase tracking-[0.2em] text-[var(--teal)]">
             What's inside
@@ -225,56 +322,41 @@ export default function Home() {
         </div>
       </section>
 
-      {/* CLOSING — image + CTA */}
+      {/* CLOSING — REAL CTA (Solid Deep Blue Box) */}
       <section className="px-6 py-16 md:py-24">
-        <div className="mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-12">
-          <div className="lg:col-span-6">
-            <p className="text-xs uppercase tracking-[0.2em] text-[var(--teal)]">
-              Your next step
-            </p>
-            <h2
-              className="mt-4 text-4xl leading-[0.95] text-[var(--deep-blue)] sm:text-5xl md:text-6xl"
-              style={{ fontFamily: "var(--heading-font)" }}
-            >
-              Make today a little clearer.
-            </h2>
-            <p className="mt-5 max-w-md text-base leading-7 text-[var(--muted)]">
-              Open a personal workspace, or create one for your team. Share
-              the code and start moving together — one step at a time.
-            </p>
-            <div className="mt-8 flex flex-wrap items-center gap-4">
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-2.5 rounded-full bg-[var(--deep-blue)] px-7 py-4 text-sm font-semibold text-white transition hover:bg-[var(--ink)]"
-              >
-                Open your dashboard <ArrowRight size={16} />
-              </Link>
-              <Link
-                href="/about"
-                className="inline-flex items-center gap-2 text-sm font-medium text-[var(--deep-blue)] hover:text-[var(--teal)]"
-              >
-                Read our story <ArrowRight size={15} />
-              </Link>
-            </div>
-          </div>
-
-          <div className="relative lg:col-span-6">
-            <div className="pointer-events-none absolute -inset-6 rounded-[2rem] bg-[var(--mint)]/20 blur-2xl" />
-            <div className="relative aspect-[4/5] overflow-hidden rounded-[1.75rem] border border-[var(--deep-blue)]/10">
-              <Image
-                src="/images/momentum-hero.jpg"
-                alt="A calm, focused workspace"
-                fill
-                className="object-cover"
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                priority
-              />
-            </div>
-            <div className="absolute -bottom-5 -left-3 max-w-[240px] rounded-2xl border border-[var(--deep-blue)]/10 bg-[var(--white)] p-4 shadow-sm sm:-left-6">
-              <p className="text-xs text-[var(--muted)]">A small step counts</p>
-              <p className="mt-1 text-sm text-[var(--deep-blue)]">
-                You don't have to do everything at once.
+        <div className="mx-auto max-w-6xl">
+          <div className="relative overflow-hidden rounded-[2rem] bg-[var(--deep-blue)] px-6 py-16 text-center shadow-xl md:px-12 md:py-24">
+            {/* Subtle background pattern for the CTA */}
+            <div className="pointer-events-none absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle, white 1px, transparent 1px)", backgroundSize: "24px 24px" }} />
+            
+            <div className="relative z-10 mx-auto max-w-2xl">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--mint)]">
+                Ready when you are
               </p>
+              <h2
+                className="mt-4 text-4xl leading-[1] text-white sm:text-5xl md:text-6xl"
+                style={{ fontFamily: "var(--heading-font)" }}
+              >
+                Make today a little clearer.
+              </h2>
+              <p className="mx-auto mt-5 max-w-lg text-base leading-7 text-white/80">
+                Open a personal workspace, or create one for your team. Share
+                the code and start moving together — one step at a time.
+              </p>
+              <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
+                <Link
+                  href="/dashboard"
+                  className="inline-flex items-center gap-2.5 rounded-full bg-[var(--mint)] px-8 py-4 text-sm font-bold text-[var(--deep-blue)] transition hover:bg-white"
+                >
+                  Open your dashboard <ArrowRight size={18} />
+                </Link>
+                <Link
+                  href="/about"
+                  className="inline-flex items-center gap-2 rounded-full border border-white/20 px-6 py-4 text-sm font-medium text-white transition hover:bg-white/10"
+                >
+                  Read our story
+                </Link>
+              </div>
             </div>
           </div>
         </div>

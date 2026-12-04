@@ -2,6 +2,7 @@ export type Priority = "high" | "normal" | "low";
 export type Recurrence = "none" | "daily" | "weekly" | "monthly";
 export type Section = "Overview" | "Tasks" | "Reminders" | "Assistant" | "Notes" | "Team";
 export type WorkspaceType = "personal" | "team";
+export type TaskStatus = "todo" | "doing" | "done";
 
 export type Task = {
   id: string;
@@ -15,6 +16,7 @@ export type Task = {
   createdAt?: number;
   completedAt?: number;
   recurrence?: Recurrence;
+  status?: TaskStatus;
 };
 
 export type Reminder = {
@@ -23,6 +25,9 @@ export type Reminder = {
   at: string;
   done: boolean;
   createdBy?: string;
+  recurrence?: Recurrence;
+  assignedTo?: string;
+  snoozedUntil?: string;
 };
 
 export type Note = {
@@ -31,6 +36,7 @@ export type Note = {
   body: string;
   updatedAt: string;
   createdBy?: string;
+  pinned?: boolean;
 };
 
 export type Workspace = {
@@ -51,15 +57,36 @@ export type WorkspaceMember = {
   joinedAt: number;
 };
 
+export type Invite = {
+  id: string;
+  workspaceId: string;
+  workspaceCode: string;
+  token: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt: number;
+  expiresAt: string;
+  revoked: boolean;
+};
+
 export type ActivityType =
   | "task_added"
   | "task_done"
   | "task_deleted"
   | "task_assigned"
+  | "task_status_changed"
   | "reminder_added"
+  | "reminder_updated"
+  | "reminder_done"
   | "reminder_deleted"
+  | "reminder_snoozed"
+  | "reminder_assigned"
   | "note_added"
-  | "note_deleted";
+  | "note_updated"
+  | "note_deleted"
+  | "note_pinned"
+  | "note_unpinned"
+  | "comment_added";
 
 export type ActivityEntry = {
   id: string;
@@ -68,6 +95,20 @@ export type ActivityEntry = {
   actorName: string;
   targetId: string;
   targetTitle: string;
-  meta?: { assignedToName?: string };
+  meta?: {
+    assignedToName?: string;
+    commentText?: string;
+    fromStatus?: string;
+    toStatus?: string;
+  };
+  createdAt: number;
+};
+
+export type TaskComment = {
+  id: string;
+  taskId: string;
+  text: string;
+  createdBy: string;
+  createdByName: string;
   createdAt: number;
 };

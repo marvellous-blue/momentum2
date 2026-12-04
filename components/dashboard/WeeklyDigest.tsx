@@ -41,37 +41,27 @@ export function WeeklyDigest({
       return t >= weekStart;
     }).length;
 
-    // trend: compare with the week before
-    const twoWeeksAgo = now - 2 * ONE_WEEK_MS;
-    const completedLastWeek = tasks.filter(
-      (t) =>
-        t.completedAt &&
-        t.completedAt >= twoWeeksAgo &&
-        t.completedAt < weekStart
-    ).length;
-
-    const trend = completedThisWeek - completedLastWeek;
-
     return {
       completedThisWeek,
       addedThisWeek,
       overdue,
       notesThisWeek,
-      trend,
     };
   }, [tasks, notes]);
 
   return (
-    <div className="rounded-2xl border border-[var(--deep-blue)]/10 p-5 sm:p-6">
-      <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-2 text-lg font-semibold">
+    <div className="rounded-2xl border border-[var(--deep-blue)]/10 bg-white p-5 sm:p-6 shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-lg font-semibold text-[var(--deep-blue)]">
           <BarChart3 size={18} className="text-[var(--teal)]" />
-          This week
+          Your week so far
         </h3>
-        <span className="text-xs text-[var(--muted)]">Last 7 days</span>
+        <p className="text-xs text-[var(--muted)]">
+          What you've done in the last 7 days
+        </p>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <DigestStat
           icon={<CheckCircle2 size={14} />}
           label="Completed"
@@ -97,39 +87,6 @@ export function WeeklyDigest({
           accent="neutral"
         />
       </div>
-
-      {stats.trend !== 0 && stats.completedThisWeek > 0 && (
-        <p className="mt-4 flex items-center gap-1.5 text-xs text-[var(--muted)]">
-          {stats.trend > 0 ? (
-            <>
-              <TrendingUp size={12} className="text-[var(--teal)]" />
-              <span className="font-medium text-[var(--teal)]">
-                +{stats.trend} more
-              </span>{" "}
-              completed than last week
-            </>
-          ) : (
-            <>
-              <TrendingUp
-                size={12}
-                className="rotate-180 text-amber-600"
-              />
-              <span className="font-medium text-amber-600">
-                {Math.abs(stats.trend)} fewer
-              </span>{" "}
-              than last week
-            </>
-          )}
-        </p>
-      )}
-
-      {stats.completedThisWeek === 0 &&
-        stats.addedThisWeek === 0 &&
-        stats.notesThisWeek === 0 && (
-          <p className="mt-4 text-xs text-[var(--muted)]">
-            Your week is still quiet. Add a task or note to get started.
-          </p>
-        )}
     </div>
   );
 }
@@ -155,7 +112,7 @@ function DigestStat({
           : "bg-[var(--deep-blue)]/5 text-[var(--muted)]";
 
   return (
-    <div className={`rounded-xl px-3 py-3 ${accentClass}`}>
+    <div className={`rounded-xl border border-[var(--deep-blue)]/5 px-3 py-3 ${accentClass}`}>
       <span className="inline-flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider">
         {icon}
         {label}

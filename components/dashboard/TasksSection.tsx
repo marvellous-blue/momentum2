@@ -12,18 +12,25 @@ import {
   UserPlus,
   UserCheck,
   X,
+  Sun,
+  Calendar,
+  Inbox,
+  MessageSquare,
+  List,
+  Columns3,
 } from "lucide-react";
 import type {
   Priority,
   Recurrence,
   Task,
+  TaskStatus,
   WorkspaceMember,
 } from "@/lib/dashboard/types";
 import { getPriorityLabel } from "@/lib/dashboard/utils";
 import { PageIntro, EmptyState } from "./ui";
 import { AssignTaskModal } from "./AssignTaskModal";
-
-type Filter = "all" | "mine" | "unassigned";
+import { CommentModal } from "./CommentModal";
+import { BoardView } from "./BoardView";
 
 const priorityOrder: Record<Priority, number> = { high: 0, normal: 1, low: 2 };
 
@@ -34,6 +41,29 @@ function recurrenceLabel(r?: Recurrence) {
   if (r === "monthly") return "Monthly";
   return null;
 }
+
+function getTaskGroup(task: Task) {
+  if (task.done) return "completed";
+  if (!task.dueDate) return "no-date";
+
+  const now = new Date();
+  const todayEnd = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    23,
+    59,
+    59
+  );
+  const due = new Date(`${task.dueDate}T23:59:59`);
+
+  if (due < now) return "overdue";
+  if (due <= todayEnd) return "today";
+
+  return "later";
+}
+
+type ViewMode = "list" | "board";
 
 export function TasksSection({
   tasks,
@@ -46,6 +76,9 @@ export function TasksSection({
   onToggleTask,
   onDeleteTask,
   onAssignTask,
+  onMoveTask,
+  workspaceId,
+  myName,
 }: {
   tasks: Task[];
   isTeam: boolean;
@@ -62,6 +95,9 @@ export function TasksSection({
   onToggleTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
   onAssignTask: (taskId: string, assignedTo: string | null) => void;
+  onMoveTask: (id: string, status: TaskStatus) => void;
+  workspaceId: string;
+  myName: string;
 }) {
   const [formOpen, setFormOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");
@@ -69,37 +105,55 @@ export function TasksSection({
   const [taskDueDate, setTaskDueDate] = useState("");
   const [taskRecurrence, setTaskRecurrence] = useState<Recurrence>("none");
   const [taskSearch, setTaskSearch] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
   const [assignTask, setAssignTask] = useState<Task | null>(null);
+  const [commentTask, setCommentTask] = useState<Task | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const [view, setView] = useState<ViewMode>("list");
 
-  const myTasksCount = tasks.filter((t) => t.assignedTo === uid).length;
-  const unassignedCount = tasks.filter((t) => !t.assignedTo).length;
-
-  const filteredTasks = useMemo(() => {
-    let list = tasks.filter((t) =>
+  const groupedTasks = useMemo(() => {
+    const searchFiltered = tasks.filter((t) =>
       t.title.toLowerCase().includes(taskSearch.toLowerCase())
     );
-    if (isTeam && filter === "mine") {
-      list = list.filter((t) => t.assignedTo === uid);
-    }
-    if (isTeam && filter === "unassigned") {
-      list = list.filter((t) => !t.assignedTo);
-    }
-    return [...list].sort((a, b) => {
-      if (a.done !== b.done) return a.done ? 1 : -1;
+
+    const groups = {
+      overdue: [] as Task[],
+      today: [] as Task[],
+      later: [] as Task[],
+      "no-date": [] as Task[],
+      completed: [] as Task[],
+    };
+
+    searchFiltered.forEach((task) => {
+      const group = getTaskGroup(task);
+      groups[group as keyof typeof groups].push(task);
+    });
+
+    const sortFn = (a: Task, b: Task) => {
       if (priorityOrder[a.priority] !== priorityOrder[b.priority]) {
         return priorityOrder[a.priority] - priorityOrder[b.priority];
       }
-      const aDue = a.dueDate
-        ? new Date(`${a.dueDate}T23:59:59`).getTime()
-        : Infinity;
-      const bDue = b.dueDate
-        ? new Date(`${b.dueDate}T23:59:59`).getTime()
-        : Infinity;
+      const aDue = a.dueDate ? new Date(a.dueDate).getTime() : Infinity;
+      const bDue = b.dueDate ? new Date(b.dueDate).getTime() : Infinity;
       return aDue - bDue;
-    });
-  }, [tasks, taskSearch, filter, isTeam, uid]);
+    };
+
+    groups.overdue.sort(sortFn);
+    groups.today.sort(sortFn);
+    groups.later.sort(sortFn);
+    groups["no-date"].sort(sortFn);
+    groups.completed.sort(
+      (a, b) => (b.completedAt || 0) - (a.completedAt || 0)
+    );
+
+    return groups;
+  }, [tasks, taskSearch]);
+
+  const boardTasks = useMemo(() => {
+    if (!taskSearch) return tasks;
+    return tasks.filter((t) =>
+      t.title.toLowerCase().includes(taskSearch.toLowerCase())
+    );
+  }, [tasks, taskSearch]);
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -119,6 +173,11 @@ export function TasksSection({
     setMenuOpenId(null);
   }
 
+  function openComments(task: Task) {
+    setCommentTask(task);
+    setMenuOpenId(null);
+  }
+
   function handleDelete(id: string) {
     onDeleteTask(id);
     setMenuOpenId(null);
@@ -128,6 +187,44 @@ export function TasksSection({
     onToggleTask(id);
     setMenuOpenId(null);
   }
+
+  const renderGroup = (
+    title: string,
+    groupTasks: Task[],
+    icon: React.ReactNode,
+    hideIfEmpty = true
+  ) => {
+    if (hideIfEmpty && groupTasks.length === 0) return null;
+    return (
+      <div className="space-y-3 pt-6 first:pt-0">
+        <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--muted)]">
+          {icon}
+          {title}{" "}
+          <span className="text-[var(--teal)]">({groupTasks.length})</span>
+        </h3>
+        {groupTasks.map((task) => (
+          <TaskCard
+            key={task.id}
+            task={task}
+            isTeam={isTeam}
+            isOwner={isOwner}
+            uid={uid}
+            memberMap={memberMap}
+            menuOpen={menuOpenId === task.id}
+            onToggleMenu={() =>
+              setMenuOpenId((id) => (id === task.id ? null : task.id))
+            }
+            onToggle={() => handleToggle(task.id)}
+            onDelete={() => handleDelete(task.id)}
+            onAssign={() => openAssign(task)}
+            onComment={() => openComments(task)}
+          />
+        ))}
+      </div>
+    );
+  };
+
+  const totalToday = groupedTasks.overdue.length + groupedTasks.today.length;
 
   return (
     <div className="space-y-6">
@@ -143,10 +240,38 @@ export function TasksSection({
         }
       />
 
+      {/* View toggle */}
+      <div className="flex items-center justify-end">
+        <div className="inline-flex rounded-xl border border-[var(--deep-blue)]/15 bg-white p-1">
+          <button
+            onClick={() => setView("list")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              view === "list"
+                ? "bg-[var(--deep-blue)] text-white"
+                : "text-[var(--muted)] hover:bg-[var(--deep-blue)]/5"
+            }`}
+          >
+            <List size={14} />
+            List
+          </button>
+          <button
+            onClick={() => setView("board")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              view === "board"
+                ? "bg-[var(--deep-blue)] text-white"
+                : "text-[var(--muted)] hover:bg-[var(--deep-blue)]/5"
+            }`}
+          >
+            <Columns3 size={14} />
+            Board
+          </button>
+        </div>
+      </div>
+
       {!formOpen ? (
         <button
           onClick={() => setFormOpen(true)}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--deep-blue)]/25 px-4 py-4 text-sm font-medium text-[var(--muted)] transition hover:bg-[var(--deep-blue)]/5 hover:text-[var(--ink)]"
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--deep-blue)]/25 bg-[var(--cream)]/50 px-4 py-4 text-sm font-medium text-[var(--muted)] transition hover:bg-[var(--cream)] hover:text-[var(--ink)]"
         >
           <Plus size={18} />
           New task
@@ -154,7 +279,7 @@ export function TasksSection({
       ) : (
         <form
           onSubmit={submit}
-          className="space-y-3 rounded-2xl border border-[var(--deep-blue)]/15 bg-white p-4 sm:p-5"
+          className="space-y-3 rounded-2xl border border-[var(--deep-blue)]/15 bg-white p-4 shadow-sm sm:p-5"
         >
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold">New task</p>
@@ -208,7 +333,7 @@ export function TasksSection({
             <button
               type="button"
               onClick={() => setFormOpen(false)}
-              className="rounded-xl border border-[var(--deep-blue)]/15 px-4 py-2.5 text-sm"
+              className="rounded-xl border border-[var(--deep-blue)]/15 px-4 py-2.5 text-sm hover:bg-[var(--cream)]"
             >
               Cancel
             </button>
@@ -223,75 +348,68 @@ export function TasksSection({
         </form>
       )}
 
-      <div className="space-y-3">
-        <div className="flex items-center gap-2 rounded-xl border border-[var(--deep-blue)]/10 px-3">
-          <Search size={17} className="text-[var(--muted)]" />
-          <input
-            value={taskSearch}
-            onChange={(e) => setTaskSearch(e.target.value)}
-            placeholder="Find a task..."
-            className="w-full bg-transparent py-3 text-sm outline-none"
-          />
-        </div>
-
-        {isTeam && (
-          <div className="flex flex-wrap items-center gap-2">
-            <FilterTab
-              active={filter === "all"}
-              onClick={() => setFilter("all")}
-              label="All"
-              count={tasks.length}
-            />
-            <FilterTab
-              active={filter === "mine"}
-              onClick={() => setFilter("mine")}
-              label="My tasks"
-              count={myTasksCount}
-            />
-            <FilterTab
-              active={filter === "unassigned"}
-              onClick={() => setFilter("unassigned")}
-              label="Unassigned"
-              count={unassignedCount}
-            />
-          </div>
-        )}
+      <div className="flex items-center gap-2 rounded-xl border border-[var(--deep-blue)]/10 bg-white px-3">
+        <Search size={17} className="text-[var(--muted)]" />
+        <input
+          value={taskSearch}
+          onChange={(e) => setTaskSearch(e.target.value)}
+          placeholder="Find a task..."
+          className="w-full bg-transparent py-3 text-sm outline-none"
+        />
       </div>
 
-      {filteredTasks.length === 0 ? (
-        <div className="rounded-2xl border border-[var(--deep-blue)]/10 p-4 sm:p-5">
-          <EmptyState
-            message={
-              taskSearch
-                ? "No matching tasks. Try another search."
-                : filter === "mine"
-                  ? "Nothing assigned to you yet."
-                  : filter === "unassigned"
-                    ? "No unassigned tasks."
-                    : "No tasks yet. Add one above."
-            }
-          />
+      {!taskSearch && totalToday > 0 && view === "list" && (
+        <div className="rounded-2xl border border-[var(--teal)]/20 bg-[var(--mint)]/20 p-5">
+          <div className="flex items-center gap-2 text-[var(--teal)]">
+            <Sun size={20} />
+            <h3 className="text-lg font-semibold text-[var(--deep-blue)]">
+              Today's Focus
+            </h3>
+          </div>
+          <p className="mt-1 text-sm text-[var(--deep-blue)]/70">
+            You have {totalToday} {totalToday === 1 ? "task" : "tasks"} that
+            need your attention today.
+          </p>
+        </div>
+      )}
+
+      {tasks.length === 0 ? (
+        <div className="rounded-2xl border border-[var(--deep-blue)]/10 bg-[var(--cream)] p-4 sm:p-5">
+          <EmptyState message="No tasks yet. Add one above." />
+        </div>
+      ) : view === "list" ? (
+        <div className="pb-10">
+          {renderGroup(
+            "Overdue",
+            groupedTasks.overdue,
+            <Calendar size={16} className="text-red-500" />
+          )}
+          {renderGroup(
+            "Today",
+            groupedTasks.today,
+            <Sun size={16} className="text-[var(--teal)]" />
+          )}
+          {renderGroup("Later", groupedTasks.later, <Calendar size={16} />)}
+          {renderGroup(
+            "No Due Date",
+            groupedTasks["no-date"],
+            <Inbox size={16} />
+          )}
+          {renderGroup(
+            "Completed",
+            groupedTasks.completed,
+            <Check size={16} />
+          )}
         </div>
       ) : (
-        <div className="space-y-3">
-          {filteredTasks.map((task) => (
-            <TaskCard
-              key={task.id}
-              task={task}
-              isTeam={isTeam}
-              isOwner={isOwner}
-              uid={uid}
-              memberMap={memberMap}
-              menuOpen={menuOpenId === task.id}
-              onToggleMenu={() =>
-                setMenuOpenId((id) => (id === task.id ? null : task.id))
-              }
-              onToggle={() => handleToggle(task.id)}
-              onDelete={() => handleDelete(task.id)}
-              onAssign={() => openAssign(task)}
-            />
-          ))}
-        </div>
+        <BoardView
+          tasks={boardTasks}
+          memberMap={memberMap}
+          onMoveTask={onMoveTask}
+          onDeleteTask={handleDelete}
+          onComment={openComments}
+          onToggle={handleToggle}
+        />
       )}
 
       <AssignTaskModal
@@ -301,39 +419,17 @@ export function TasksSection({
         onClose={() => setAssignTask(null)}
         onAssign={onAssignTask}
       />
-    </div>
-  );
-}
 
-function FilterTab({
-  active,
-  onClick,
-  label,
-  count,
-}: {
-  active: boolean;
-  onClick: () => void;
-  label: string;
-  count: number;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
-        active
-          ? "bg-[var(--deep-blue)] text-white"
-          : "bg-[var(--deep-blue)]/5 text-[var(--muted)] hover:bg-[var(--deep-blue)]/10"
-      }`}
-    >
-      {label}
-      <span
-        className={`rounded-full px-1.5 text-[10px] ${
-          active ? "bg-white/20" : "bg-white text-[var(--muted)]"
-        }`}
-      >
-        {count}
-      </span>
-    </button>
+      <CommentModal
+        open={!!commentTask}
+        task={commentTask}
+        onClose={() => setCommentTask(null)}
+        workspaceId={workspaceId}
+        uid={uid}
+        myName={myName}
+        isTeam={isTeam}
+      />
+    </div>
   );
 }
 
@@ -348,6 +444,7 @@ function TaskCard({
   onToggle,
   onDelete,
   onAssign,
+  onComment,
 }: {
   task: Task;
   isTeam: boolean;
@@ -359,6 +456,7 @@ function TaskCard({
   onToggle: () => void;
   onDelete: () => void;
   onAssign: () => void;
+  onComment: () => void;
 }) {
   const overdue =
     !task.done &&
@@ -381,174 +479,185 @@ function TaskCard({
   const recur = recurrenceLabel(task.recurrence);
 
   return (
-    <div className="rounded-2xl border border-[var(--deep-blue)]/10 bg-white">
-      <div className="p-4 sm:p-5">
-        <div className="flex items-start gap-3">
-          <button
-            onClick={onToggle}
-            aria-label={task.done ? "Mark incomplete" : "Complete task"}
-            className={`mt-0.5 shrink-0 ${
-              task.done
-                ? "text-[var(--teal)]"
-                : "text-[var(--deep-blue)]/40 hover:text-[var(--teal)]"
+    <div
+      className={`rounded-2xl border border-[var(--deep-blue)]/10 bg-white p-4 shadow-sm transition-all sm:p-5 ${
+        task.done ? "opacity-60" : ""
+      }`}
+    >
+      <div className="flex items-start gap-3">
+        <button
+          onClick={onToggle}
+          aria-label={task.done ? "Mark incomplete" : "Complete task"}
+          className={`mt-0.5 shrink-0 ${
+            task.done
+              ? "text-[var(--teal)]"
+              : "text-[var(--deep-blue)]/40 hover:text-[var(--teal)]"
+          }`}
+        >
+          {task.done ? <Check size={22} /> : <Circle size={22} />}
+        </button>
+
+        <div className="min-w-0 flex-1">
+          <p
+            className={`break-words text-base font-medium ${
+              task.done ? "text-[var(--muted)] line-through" : ""
             }`}
           >
-            {task.done ? <Check size={22} /> : <Circle size={22} />}
-          </button>
-
-          <div className="min-w-0 flex-1">
-            <p
-              className={`break-words text-base font-medium ${
-                task.done ? "text-[var(--muted)] line-through" : ""
+            {task.title}
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
+                task.priority === "high"
+                  ? "bg-red-50 text-red-700"
+                  : task.priority === "low"
+                    ? "bg-[var(--teal)]/10 text-[var(--teal)]"
+                    : "bg-[var(--deep-blue)]/5 text-[var(--ink)]"
               }`}
             >
-              {task.title}
-            </p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
-                  task.priority === "high"
-                    ? "bg-red-50 text-red-700"
-                    : task.priority === "low"
-                      ? "bg-[var(--teal)]/10 text-[var(--teal)]"
-                      : "bg-[var(--deep-blue)]/5 text-[var(--ink)]"
-                }`}
-              >
-                {getPriorityLabel(task.priority)}
-              </span>
-              {task.dueDate ? (
-                <span className={overdue ? "font-medium text-red-600" : ""}>
-                  {overdue ? "Overdue · " : "Due "}
-                  {new Date(`${task.dueDate}T23:59:59`).toLocaleDateString(
-                    undefined,
-                    { day: "numeric", month: "short" }
-                  )}
-                </span>
-              ) : (
-                <span>No due date</span>
-              )}
-              {recur && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--deep-blue)]/10 px-2 py-0.5 font-medium text-[var(--deep-blue)]">
-                  <RefreshCw size={10} />
-                  {recur}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="relative shrink-0">
-            <button
-              onClick={onToggleMenu}
-              aria-label="Task menu"
-              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--deep-blue)]/5"
-            >
-              <MoreHorizontal size={18} />
-            </button>
-            {menuOpen && (
-              <div className="absolute right-0 top-9 z-20 w-44 overflow-hidden rounded-xl border border-[var(--deep-blue)]/10 bg-white shadow-lg">
-                {isTeam && isOwner && (
-                  <button
-                    onClick={onAssign}
-                    className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm hover:bg-[var(--deep-blue)]/5"
-                  >
-                    <UserPlus size={14} />
-                    {task.assignedTo ? "Reassign" : "Assign"}
-                  </button>
+              {getPriorityLabel(task.priority)}
+            </span>
+            {task.dueDate ? (
+              <span className={overdue ? "font-medium text-red-600" : ""}>
+                {overdue ? "Overdue · " : "Due "}
+                {new Date(`${task.dueDate}T23:59:59`).toLocaleDateString(
+                  undefined,
+                  { day: "numeric", month: "short" }
                 )}
-                <button
-                  onClick={onToggle}
-                  className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm hover:bg-[var(--deep-blue)]/5"
-                >
-                  <Check size={14} />
-                  {task.done ? "Mark incomplete" : "Mark done"}
-                </button>
-                <button
-                  onClick={onDelete}
-                  className="flex w-full items-center gap-2 border-t border-[var(--deep-blue)]/10 px-3 py-2.5 text-left text-sm text-red-600 hover:bg-red-50"
-                >
-                  <Trash2 size={14} />
-                  Delete task
-                </button>
-              </div>
+              </span>
+            ) : (
+              <span>No due date</span>
+            )}
+            {recur && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--deep-blue)]/10 px-2 py-0.5 font-medium text-[var(--deep-blue)]">
+                <RefreshCw size={10} />
+                {recur}
+              </span>
             )}
           </div>
         </div>
 
-        {isTeam && (creatorName || assigneeName || isOwner) && (
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--deep-blue)]/10 pt-3 text-xs">
-            {creatorName && (
-              <span className="inline-flex items-center gap-1.5 text-[var(--muted)]">
-                <span className="text-[10px] uppercase tracking-wider">
-                  Created by
-                </span>
-                <span className="inline-flex items-center gap-1 font-medium text-[var(--ink)]">
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--deep-blue)]/10 text-[10px] font-semibold">
-                    {creatorName.charAt(0).toUpperCase()}
-                  </span>
-                  {creatorName}
-                </span>
-              </span>
-            )}
+        <div className="relative flex shrink-0 items-center gap-1">
+          <button
+            onClick={onComment}
+            className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--deep-blue)]/5"
+            title="Comments"
+          >
+            <MessageSquare size={16} />
+          </button>
 
-            {(creatorName || assigneeName) && (
-              <span className="text-[var(--muted)]">→</span>
-            )}
+          <button
+            onClick={onToggleMenu}
+            aria-label="Task menu"
+            className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--deep-blue)]/5"
+          >
+            <MoreHorizontal size={18} />
+          </button>
 
-            {assigneeName ? (
-              <div className="inline-flex flex-wrap items-center gap-2">
+          {menuOpen && (
+            <div className="absolute right-0 top-9 z-20 w-44 overflow-hidden rounded-xl border border-[var(--deep-blue)]/10 bg-white shadow-lg">
+              {isTeam && isOwner && (
                 <button
-                  disabled={!isOwner}
                   onClick={onAssign}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 ${
-                    assignedToMe
-                      ? "bg-[var(--teal)]/10"
-                      : "bg-[var(--deep-blue)]/5"
-                  } ${isOwner ? "hover:bg-[var(--deep-blue)]/10" : ""}`}
+                  className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm hover:bg-[var(--deep-blue)]/5"
                 >
-                  <span className="text-[10px] uppercase tracking-wider text-[var(--muted)]">
-                    Assigned to
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-1 font-medium ${
-                      assignedToMe ? "text-[var(--teal)]" : "text-[var(--ink)]"
-                    }`}
-                  >
-                    <UserCheck size={12} />
-                    {assignedToMe ? "You" : assigneeName}
-                  </span>
+                  <UserPlus size={14} />
+                  {task.assignedTo ? "Reassign" : "Assign"}
                 </button>
-
-                {(isOwner || assignedToMe) && (
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                      assigneeHasSeen
-                        ? "bg-[var(--teal)]/10 text-[var(--teal)]"
-                        : "bg-amber-50 text-amber-700"
-                    }`}
-                  >
-                    {assigneeHasSeen ? "Seen" : "Not seen yet"}
-                  </span>
-                )}
-              </div>
-            ) : isOwner ? (
+              )}
               <button
-                onClick={onAssign}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[var(--deep-blue)]/25 px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--deep-blue)]/5"
+                onClick={onToggle}
+                className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm hover:bg-[var(--deep-blue)]/5"
               >
-                <UserPlus size={12} />
-                Assign to someone
+                <Check size={14} />
+                {task.done ? "Mark incomplete" : "Mark done"}
               </button>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-[var(--muted)]">
-                <span className="text-[10px] uppercase tracking-wider">
+              <button
+                onClick={onDelete}
+                className="flex w-full items-center gap-2 border-t border-[var(--deep-blue)]/10 px-3 py-2.5 text-left text-sm text-red-600 hover:bg-red-50"
+              >
+                <Trash2 size={14} />
+                Delete task
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {isTeam && (creatorName || assigneeName || isOwner) && (
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--deep-blue)]/10 pt-3 text-xs">
+          {creatorName && (
+            <span className="inline-flex items-center gap-1.5 text-[var(--muted)]">
+              <span className="text-[10px] uppercase tracking-wider">
+                Created by
+              </span>
+              <span className="inline-flex items-center gap-1 font-medium text-[var(--ink)]">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--deep-blue)]/10 text-[10px] font-semibold">
+                  {creatorName.charAt(0).toUpperCase()}
+                </span>
+                {creatorName}
+              </span>
+            </span>
+          )}
+
+          {(creatorName || assigneeName) && (
+            <span className="text-[var(--muted)]">→</span>
+          )}
+
+          {assigneeName ? (
+            <div className="inline-flex flex-wrap items-center gap-2">
+              <button
+                disabled={!isOwner}
+                onClick={onAssign}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 ${
+                  assignedToMe
+                    ? "bg-[var(--teal)]/10"
+                    : "bg-[var(--deep-blue)]/5"
+                } ${isOwner ? "hover:bg-[var(--deep-blue)]/10" : ""}`}
+              >
+                <span className="text-[10px] uppercase tracking-wider text-[var(--muted)]">
                   Assigned to
                 </span>
-                <span className="italic">Unassigned</span>
+                <span
+                  className={`inline-flex items-center gap-1 font-medium ${
+                    assignedToMe ? "text-[var(--teal)]" : "text-[var(--ink)]"
+                  }`}
+                >
+                  <UserCheck size={12} />
+                  {assignedToMe ? "You" : assigneeName}
+                </span>
+              </button>
+
+              {(isOwner || assignedToMe) && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                    assigneeHasSeen
+                      ? "bg-[var(--teal)]/10 text-[var(--teal)]"
+                      : "bg-amber-50 text-amber-700"
+                  }`}
+                >
+                  {assigneeHasSeen ? "Seen" : "Not seen yet"}
+                </span>
+              )}
+            </div>
+          ) : isOwner ? (
+            <button
+              onClick={onAssign}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[var(--deep-blue)]/25 px-2.5 py-1 text-[var(--muted)] hover:bg-[var(--deep-blue)]/5"
+            >
+              <UserPlus size={12} />
+              Assign to someone
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[var(--muted)]">
+              <span className="text-[10px] uppercase tracking-wider">
+                Assigned to
               </span>
-            )}
-          </div>
-        )}
-      </div>
+              <span className="italic">Unassigned</span>
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

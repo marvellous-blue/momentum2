@@ -18,15 +18,27 @@ export default function CreateAccount() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const router = useRouter();
 
+  const pendingInvite =
+    typeof window !== "undefined"
+      ? localStorage.getItem("momentum_pending_invite_token")
+      : null;
+
+  function redirectAfterAuth() {
+    if (pendingInvite) {
+      router.replace(`/invite/${pendingInvite}`);
+    } else {
+      router.replace("/dashboard");
+    }
+  }
+
   async function handleGoogleSignIn() {
     setError(null);
     setLoading(true);
 
     try {
       const result = await signInWithPopup(auth, googleprovider);
-
       if (result.user) {
-        router.replace("/dashboard");
+        redirectAfterAuth();
       }
     } catch (err: unknown) {
       const message =
@@ -53,21 +65,26 @@ export default function CreateAccount() {
     setLoading(true);
 
     try {
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      const userCredential = await createUserWithEmailAndPassword(
+        auth,
+        email,
+        password
+      );
       const user = userCredential.user;
 
       await setDoc(doc(db, "users", user.uid), {
-        fullName: fullName,
-        email: email,
+        fullName,
+        email,
         createdAt: new Date().toISOString(),
       });
 
-      router.replace("/login");
+      redirectAfterAuth();
     } catch (err: any) {
       let message = "Unable to create account.";
 
       if (err.code === "auth/weak-password") {
-        message = "Your password is too weak. Please use at least 6 characters.";
+        message =
+          "Your password is too weak. Please use at least 6 characters.";
       } else if (err.code === "auth/email-already-in-use") {
         message = "This email is already registered. Try logging in instead.";
       } else if (err.code === "auth/invalid-email") {
@@ -131,6 +148,12 @@ export default function CreateAccount() {
               Set up your space and give your day a little more direction.
             </p>
 
+            {pendingInvite && (
+              <div className="mt-4 rounded-lg bg-[var(--mint)]/20 px-4 py-3 text-sm text-[var(--deep-blue)]">
+                Create an account to join the workspace you were invited to.
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handleGoogleSignIn}
@@ -151,7 +174,10 @@ export default function CreateAccount() {
 
             <form onSubmit={handleEmailSignUp} className="space-y-5">
               <div>
-                <label htmlFor="name" className="mb-2 block text-sm font-medium text-[var(--ink)]">
+                <label
+                  htmlFor="name"
+                  className="mb-2 block text-sm font-medium text-[var(--ink)]"
+                >
                   Full name
                 </label>
                 <input
@@ -166,7 +192,10 @@ export default function CreateAccount() {
               </div>
 
               <div>
-                <label htmlFor="email" className="mb-2 block text-sm font-medium text-[var(--ink)]">
+                <label
+                  htmlFor="email"
+                  className="mb-2 block text-sm font-medium text-[var(--ink)]"
+                >
                   Email address
                 </label>
                 <input
@@ -181,7 +210,10 @@ export default function CreateAccount() {
               </div>
 
               <div>
-                <label htmlFor="password" className="mb-2 block text-sm font-medium text-[var(--ink)]">
+                <label
+                  htmlFor="password"
+                  className="mb-2 block text-sm font-medium text-[var(--ink)]"
+                >
                   Password
                 </label>
                 <input
@@ -196,7 +228,10 @@ export default function CreateAccount() {
               </div>
 
               <div>
-                <label htmlFor="confirm-password" className="mb-2 block text-sm font-medium text-[var(--ink)]">
+                <label
+                  htmlFor="confirm-password"
+                  className="mb-2 block text-sm font-medium text-[var(--ink)]"
+                >
                   Confirm password
                 </label>
                 <input
@@ -211,9 +246,7 @@ export default function CreateAccount() {
               </div>
 
               {error && (
-                <p className="text-sm text-red-600 font-medium">
-                  {error}
-                </p>
+                <p className="text-sm font-medium text-red-600">{error}</p>
               )}
 
               <button
@@ -227,7 +260,10 @@ export default function CreateAccount() {
 
             <p className="mt-8 text-center text-sm text-[var(--muted)]">
               Already have an account?{" "}
-              <Link href="/login" className="font-semibold text-[var(--teal)] hover:underline">
+              <Link
+                href="/login"
+                className="font-semibold text-[var(--teal)] hover:underline"
+              >
                 Log in
               </Link>
             </p>

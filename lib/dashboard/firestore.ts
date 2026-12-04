@@ -17,11 +17,14 @@ import { db } from "@/lib/firebase";
 import type {
   ActivityEntry,
   ActivityType,
+  Invite,
   Note,
   Priority,
   Recurrence,
   Reminder,
   Task,
+  TaskComment,
+  TaskStatus,
   Workspace,
   WorkspaceMember,
   WorkspaceType,
@@ -214,7 +217,7 @@ export async function removeMemberFromWorkspace(
 
 export async function loadActivity(
   workspaceId: string,
-  max = 30
+  max = 50
 ): Promise<ActivityEntry[]> {
   const snap = await getDocs(
     query(
@@ -247,7 +250,12 @@ export async function logActivity(
     actorName: string;
     targetId: string;
     targetTitle: string;
-    meta?: { assignedToName?: string };
+    meta?: {
+      assignedToName?: string;
+      commentText?: string;
+      fromStatus?: string;
+      toStatus?: string;
+    };
   }
 ): Promise<void> {
   await addDoc(collection(db, "workspaces", workspaceId, "activity"), {
@@ -308,6 +316,7 @@ export async function loadTasks(workspaceId: string): Promise<Task[]> {
       createdAt: data.createdAt?.toMillis?.() ?? undefined,
       completedAt: data.completedAt?.toMillis?.() ?? undefined,
       recurrence: (data.recurrence ?? "none") as Recurrence,
+      status: (data.status ?? "todo") as TaskStatus,
     } as Task;
   });
 
@@ -335,6 +344,7 @@ export async function addTaskToWorkspace(
       assignedTo: null,
       seenBy: [],
       recurrence: task.recurrence ?? "none",
+      status: "todo",
       createdAt: serverTimestamp(),
     }
   );
@@ -351,6 +361,7 @@ export async function addTaskToWorkspace(
     createdAt: Date.now(),
     completedAt: undefined,
     recurrence: task.recurrence ?? "none",
+    status: "todo",
   };
 }
 
@@ -366,8 +377,25 @@ export async function updateTaskInWorkspace(
     seenBy: string[];
     completedAt: any;
     recurrence: Recurrence;
+    status: TaskStatus;
   }>
 ): Promise<void> {
+  await updateDoc(doc(db, "workspaces", workspaceId, "tasks", taskId), patch);
+}
+
+export async function updateTaskStatus(
+  workspaceId: string,
+  taskId: string,
+  status: TaskStatus
+): Promise<void> {
+  const patch: Record<string, unknown> = { status };
+  if (status === "done") {
+    patch.done = true;
+    patch.completedAt = serverTimestamp();
+  } else {
+    patch.done = false;
+    patch.completedAt = null;
+  }
   await updateDoc(doc(db, "workspaces", workspaceId, "tasks", taskId), patch);
 }
 
@@ -416,6 +444,9 @@ export async function loadReminders(workspaceId: string): Promise<Reminder[]> {
       at: data.at ?? "",
       done: Boolean(data.done),
       createdBy: data.createdBy ?? undefined,
+      recurrence: (data.recurrence ?? "none") as Recurrence,
+      assignedTo: data.assignedTo ?? undefined,
+      snoozedUntil: data.snoozedUntil ?? undefined,
     } as Reminder;
   });
 
@@ -426,7 +457,7 @@ export async function loadReminders(workspaceId: string): Promise<Reminder[]> {
 
 export async function addReminderToWorkspace(
   workspaceId: string,
-  reminder: { title: string; at: string },
+  reminder: { title: string; at: string; recurrence?: Recurrence },
   uid: string
 ): Promise<Reminder> {
   const ref = await addDoc(
@@ -436,6 +467,8 @@ export async function addReminderToWorkspace(
       at: reminder.at,
       done: false,
       createdBy: uid,
+      recurrence: reminder.recurrence ?? "none",
+      assignedTo: null,
       createdAt: serverTimestamp(),
     }
   );
@@ -446,13 +479,23 @@ export async function addReminderToWorkspace(
     at: reminder.at,
     done: false,
     createdBy: uid,
+    recurrence: reminder.recurrence ?? "none",
+    assignedTo: undefined,
+    snoozedUntil: undefined,
   };
 }
 
 export async function updateReminderInWorkspace(
   workspaceId: string,
   reminderId: string,
-  patch: Partial<{ title: string; at: string; done: boolean }>
+  patch: Partial<{
+    title: string;
+    at: string;
+    done: boolean;
+    recurrence: Recurrence;
+    assignedTo: string | null;
+    snoozedUntil: string | null;
+  }>
 ): Promise<void> {
   await updateDoc(
     doc(db, "workspaces", workspaceId, "reminders", reminderId),
@@ -482,13 +525,15 @@ export async function loadNotes(workspaceId: string): Promise<Note[]> {
         data.updatedAt?.toDate?.().toISOString?.() ??
         new Date().toISOString(),
       createdBy: data.createdBy ?? undefined,
+      pinned: Boolean(data.pinned),
     } as Note;
   });
 
-  return items.sort(
-    (a, b) =>
-      new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-  );
+  return items.sort((a, b) => {
+    if (a.pinned && !b.pinned) return -1;
+    if (!a.pinned && b.pinned) return 1;
+    return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+  });
 }
 
 export async function addNoteToWorkspace(
@@ -501,6 +546,7 @@ export async function addNoteToWorkspace(
     body: note.body,
     updatedAt: serverTimestamp(),
     createdBy: uid,
+    pinned: false,
   });
 
   return {
@@ -509,13 +555,14 @@ export async function addNoteToWorkspace(
     body: note.body,
     updatedAt: new Date().toISOString(),
     createdBy: uid,
+    pinned: false,
   };
 }
 
 export async function updateNoteInWorkspace(
   workspaceId: string,
   noteId: string,
-  patch: Partial<{ title: string; body: string }>
+  patch: Partial<{ title: string; body: string; pinned: boolean }>
 ): Promise<void> {
   await updateDoc(doc(db, "workspaces", workspaceId, "notes", noteId), {
     ...patch,
@@ -528,4 +575,134 @@ export async function deleteNoteFromWorkspace(
   noteId: string
 ): Promise<void> {
   await deleteDoc(doc(db, "workspaces", workspaceId, "notes", noteId));
+}
+
+// ---------- Comments ----------
+
+export async function loadTaskComments(
+  workspaceId: string,
+  taskId: string
+): Promise<TaskComment[]> {
+  const snap = await getDocs(
+    collection(db, "workspaces", workspaceId, "tasks", taskId, "comments")
+  );
+
+  const items = snap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      taskId: taskId,
+      text: data.text ?? "",
+      createdBy: data.createdBy ?? "",
+      createdByName: data.createdByName ?? "Member",
+      createdAt: data.createdAt?.toMillis?.() ?? Date.now(),
+    } as TaskComment;
+  });
+
+  return items.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export async function addTaskComment(
+  workspaceId: string,
+  taskId: string,
+  text: string,
+  uid: string,
+  userName: string
+): Promise<TaskComment> {
+  const ref = await addDoc(
+    collection(db, "workspaces", workspaceId, "tasks", taskId, "comments"),
+    {
+      text,
+      createdBy: uid,
+      createdByName: userName,
+      createdAt: serverTimestamp(),
+    }
+  );
+
+  return {
+    id: ref.id,
+    taskId,
+    text,
+    createdBy: uid,
+    createdByName: userName,
+    createdAt: Date.now(),
+  };
+}
+
+// ---------- Invites ----------
+
+function generateInviteToken(): string {
+  const chars =
+    "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  let token = "";
+  for (let i = 0; i < 24; i++) {
+    token += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return token;
+}
+
+export async function createInvite(params: {
+  workspaceId: string;
+  workspaceCode: string;
+  createdBy: string;
+  createdByName: string;
+  expiresInDays?: number;
+}): Promise<Invite> {
+  const token = generateInviteToken();
+  const expiresInDays = params.expiresInDays ?? 7;
+  const expiresAt = new Date();
+  expiresAt.setDate(expiresAt.getDate() + expiresInDays);
+
+  const ref = await addDoc(collection(db, "invites"), {
+    workspaceId: params.workspaceId,
+    workspaceCode: params.workspaceCode,
+    token,
+    createdBy: params.createdBy,
+    createdByName: params.createdByName,
+    createdAt: serverTimestamp(),
+    expiresAt: expiresAt.toISOString(),
+    revoked: false,
+  });
+
+  return {
+    id: ref.id,
+    workspaceId: params.workspaceId,
+    workspaceCode: params.workspaceCode,
+    token,
+    createdBy: params.createdBy,
+    createdByName: params.createdByName,
+    createdAt: Date.now(),
+    expiresAt: expiresAt.toISOString(),
+    revoked: false,
+  };
+}
+
+export async function findInviteByToken(
+  token: string
+): Promise<Invite | null> {
+  if (!token) return null;
+
+  const snap = await getDocs(
+    query(collection(db, "invites"), where("token", "==", token))
+  );
+
+  if (snap.empty) return null;
+  const docSnap = snap.docs[0];
+  const data = docSnap.data();
+
+  return {
+    id: docSnap.id,
+    workspaceId: data.workspaceId,
+    workspaceCode: data.workspaceCode,
+    token: data.token,
+    createdBy: data.createdBy ?? "",
+    createdByName: data.createdByName ?? "Member",
+    createdAt: data.createdAt?.toMillis?.() ?? 0,
+    expiresAt: data.expiresAt ?? "",
+    revoked: Boolean(data.revoked),
+  };
+}
+
+export async function revokeInvite(inviteId: string): Promise<void> {
+  await updateDoc(doc(db, "invites", inviteId), { revoked: true });
 }

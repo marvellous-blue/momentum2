@@ -15,15 +15,27 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const router = useRouter();
 
+  const pendingInvite =
+    typeof window !== "undefined"
+      ? localStorage.getItem("momentum_pending_invite_token")
+      : null;
+
+  function redirectAfterAuth() {
+    if (pendingInvite) {
+      router.replace(`/invite/${pendingInvite}`);
+    } else {
+      router.replace("/dashboard");
+    }
+  }
+
   async function handleGoogleSignIn() {
     setError(null);
     setLoading(true);
 
     try {
       const result = await signInWithPopup(auth, googleprovider);
-
       if (result.user) {
-        router.replace("/dashboard");
+        redirectAfterAuth();
       }
     } catch (err: unknown) {
       const message =
@@ -46,11 +58,14 @@ export default function Login() {
 
     try {
       await signInWithEmailAndPassword(auth, email, password);
-      router.replace("/dashboard");
+      redirectAfterAuth();
     } catch (err: any) {
       let message = "Unable to log in.";
 
-      if (err.code === "auth/invalid-credential" || err.code === "auth/wrong-password") {
+      if (
+        err.code === "auth/invalid-credential" ||
+        err.code === "auth/wrong-password"
+      ) {
         message = "Incorrect email or password.";
       } else if (err.code === "auth/user-not-found") {
         message = "No account found with this email. Try signing up.";
@@ -117,6 +132,12 @@ export default function Login() {
               Log in to continue organising your day.
             </p>
 
+            {pendingInvite && (
+              <div className="mt-4 rounded-lg bg-[var(--mint)]/20 px-4 py-3 text-sm text-[var(--deep-blue)]">
+                Log in to join the workspace you were invited to.
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handleGoogleSignIn}
@@ -137,7 +158,10 @@ export default function Login() {
 
             <form onSubmit={handleEmailLogin} className="space-y-5">
               <div>
-                <label htmlFor="email" className="mb-2 block text-sm font-medium text-[var(--ink)]">
+                <label
+                  htmlFor="email"
+                  className="mb-2 block text-sm font-medium text-[var(--ink)]"
+                >
                   Email address
                 </label>
                 <input
@@ -153,10 +177,16 @@ export default function Login() {
 
               <div>
                 <div className="mb-2 flex items-center justify-between gap-3">
-                  <label htmlFor="password" className="block text-sm font-medium text-[var(--ink)]">
+                  <label
+                    htmlFor="password"
+                    className="block text-sm font-medium text-[var(--ink)]"
+                  >
                     Password
                   </label>
-                  <Link href="/forgot-password" className="text-xs font-medium text-[var(--teal)] hover:underline">
+                  <Link
+                    href="/forgot-password"
+                    className="text-xs font-medium text-[var(--teal)] hover:underline"
+                  >
                     Forgot password?
                   </Link>
                 </div>
@@ -173,9 +203,7 @@ export default function Login() {
               </div>
 
               {error && (
-                <p className="text-sm text-red-600 font-medium">
-                  {error}
-                </p>
+                <p className="text-sm font-medium text-red-600">{error}</p>
               )}
 
               <button
@@ -189,7 +217,10 @@ export default function Login() {
 
             <p className="mt-8 text-center text-sm text-[var(--muted)]">
               Don't have an account?{" "}
-              <Link href="/create-account" className="font-semibold text-[var(--teal)] hover:underline">
+              <Link
+                href="/create-account"
+                className="font-semibold text-[var(--teal)] hover:underline"
+              >
                 Create account
               </Link>
             </p>

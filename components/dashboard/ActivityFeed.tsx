@@ -6,6 +6,9 @@ import {
   Check,
   FileText,
   ListTodo,
+  MessageSquare,
+  Pin,
+  PinOff,
   Trash2,
   X,
 } from "lucide-react";
@@ -44,12 +47,40 @@ function describe(entry: ActivityEntry) {
       );
     case "reminder_added":
       return <>added reminder <strong>{entry.targetTitle}</strong></>;
+    case "reminder_updated":
+      return <>updated reminder <strong>{entry.targetTitle}</strong></>;
+    case "reminder_done":
+      return <>completed reminder <strong>{entry.targetTitle}</strong></>;
     case "reminder_deleted":
       return <>deleted reminder <strong>{entry.targetTitle}</strong></>;
+    case "reminder_snoozed":
+      return <>snoozed reminder <strong>{entry.targetTitle}</strong></>;
+    case "reminder_assigned":
+      return (
+        <>
+          assigned reminder <strong>{entry.targetTitle}</strong> to{" "}
+          <strong>{entry.meta?.assignedToName ?? "someone"}</strong>
+        </>
+      );
     case "note_added":
       return <>saved note <strong>{entry.targetTitle}</strong></>;
+    case "note_updated":
+      return <>updated note <strong>{entry.targetTitle}</strong></>;
     case "note_deleted":
       return <>deleted note <strong>{entry.targetTitle}</strong></>;
+    case "note_pinned":
+      return <>pinned note <strong>{entry.targetTitle}</strong></>;
+    case "note_unpinned":
+      return <>unpinned note <strong>{entry.targetTitle}</strong></>;
+    case "comment_added":
+      return (
+        <>
+          commented on <strong>{entry.targetTitle}</strong>:{" "}
+          <span className="italic text-[var(--muted)]">
+            "{entry.meta?.commentText}"
+          </span>
+        </>
+      );
     default:
       return <>made a change</>;
   }
@@ -58,6 +89,9 @@ function describe(entry: ActivityEntry) {
 function typeIcon(type: ActivityEntry["type"]) {
   if (type === "task_done") return <Check size={14} />;
   if (type.includes("deleted")) return <Trash2 size={14} />;
+  if (type === "comment_added") return <MessageSquare size={14} />;
+  if (type === "note_pinned") return <Pin size={14} />;
+  if (type === "note_unpinned") return <PinOff size={14} />;
   if (type.startsWith("task")) return <ListTodo size={14} />;
   if (type.startsWith("reminder")) return <Bell size={14} />;
   if (type.startsWith("note")) return <FileText size={14} />;
@@ -65,10 +99,16 @@ function typeIcon(type: ActivityEntry["type"]) {
 }
 
 function typeColor(type: ActivityEntry["type"]) {
-  if (type === "task_done") return "bg-[var(--teal)]/10 text-[var(--teal)]";
-  if (type === "task_assigned") return "bg-amber-50 text-amber-700";
+  if (type === "task_done" || type === "reminder_done")
+    return "bg-[var(--teal)]/10 text-[var(--teal)]";
+  if (type === "task_assigned" || type === "reminder_assigned")
+    return "bg-amber-50 text-amber-700";
   if (type.includes("deleted")) return "bg-red-50 text-red-600";
-  if (type === "task_added")
+  if (type === "comment_added")
+    return "bg-[var(--deep-blue)]/10 text-[var(--deep-blue)]";
+  if (type === "note_pinned" || type === "note_unpinned")
+    return "bg-[var(--teal)]/10 text-[var(--teal)]";
+  if (type === "task_added" || type === "reminder_added" || type === "note_added")
     return "bg-[var(--deep-blue)]/10 text-[var(--deep-blue)]";
   return "bg-[var(--deep-blue)]/5 text-[var(--muted)]";
 }

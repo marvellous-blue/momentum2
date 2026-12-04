@@ -15,6 +15,7 @@ import type {
   Reminder,
   Section,
   Task,
+  TaskStatus,
   Workspace,
   WorkspaceMember,
 } from "@/lib/dashboard/types";
@@ -30,6 +31,7 @@ import {
   markActivitySeen,
   addTaskToWorkspace,
   updateTaskInWorkspace,
+  updateTaskStatus,
   deleteTaskFromWorkspace,
   assignTaskInWorkspace,
   markTaskSeen,
@@ -68,6 +70,12 @@ function nextDueDate(dueDate: string, recurrence: Recurrence): string {
   else if (recurrence === "monthly") d.setDate(d.getDate() + 30);
   return d.toISOString().slice(0, 10);
 }
+
+const STATUS_LABELS: Record<TaskStatus, string> = {
+  todo: "To Do",
+  doing: "Doing",
+  done: "Done",
+};
 
 export default function DashboardPage() {
   const [section, setSection] = useState<Section>("Overview");
@@ -306,6 +314,7 @@ export default function DashboardPage() {
       seenBy: [],
       createdAt: Date.now(),
       recurrence,
+      status: "todo",
     };
     setTasks((c) => [optimistic, ...c]);
 
@@ -343,7 +352,12 @@ export default function DashboardPage() {
     setTasks((c) =>
       c.map((t) =>
         t.id === id
-          ? { ...t, done: nextDone, completedAt: nextDone ? now : undefined }
+          ? {
+              ...t,
+              done: nextDone,
+              completedAt: nextDone ? now : undefined,
+              status: nextDone ? "done" : t.status === "done" ? "todo" : t.status,
+            }
           : t
       )
     );
@@ -352,6 +366,7 @@ export default function DashboardPage() {
       await updateTaskInWorkspace(activeWorkspace.id, id, {
         done: nextDone,
         completedAt: nextDone ? serverTimestamp() : null,
+        status: nextDone ? "done" : "todo",
       });
 
       if (isTeam && nextDone && !task.done) {
@@ -399,6 +414,92 @@ export default function DashboardPage() {
         )
       );
       setNotice("Could not update task.");
+    }
+  }
+
+  async function handleMoveTask(id: string, status: TaskStatus) {
+    if (!activeWorkspace) return;
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return;
+
+    const currentStatus = task.status ?? (task.done ? "done" : "todo");
+    if (currentStatus === status) return;
+
+    const now = Date.now();
+    setTasks((c) =>
+      c.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              status,
+              done: status === "done",
+              completedAt: status === "done" ? now : undefined,
+            }
+          : t
+      )
+    );
+
+    try {
+      await updateTaskStatus(activeWorkspace.id, id, status);
+      setNotice(`Moved to ${STATUS_LABELS[status]}.`);
+
+      if (isTeam) {
+        await logActivity(activeWorkspace.id, {
+          type: "task_status_changed",
+          actorId: uid,
+          actorName: myName,
+          targetId: id,
+          targetTitle: task.title,
+          meta: {
+            fromStatus: STATUS_LABELS[currentStatus as TaskStatus],
+            toStatus: STATUS_LABELS[status],
+          },
+        }).catch(() => {});
+        refreshActivity();
+      }
+
+      if (
+        status === "done" &&
+        task.recurrence &&
+        task.recurrence !== "none"
+      ) {
+        const nextDate = nextDueDate(task.dueDate, task.recurrence);
+        const newTask = await addTaskToWorkspace(
+          activeWorkspace.id,
+          {
+            title: task.title,
+            priority: task.priority,
+            dueDate: nextDate,
+            recurrence: task.recurrence,
+          },
+          uid
+        );
+        setTasks((c) => [newTask, ...c]);
+        if (isTeam) {
+          await logActivity(activeWorkspace.id, {
+            type: "task_added",
+            actorId: uid,
+            actorName: myName,
+            targetId: newTask.id,
+            targetTitle: `${newTask.title} (recurring)`,
+          }).catch(() => {});
+          refreshActivity();
+        }
+      }
+    } catch {
+      setTasks((c) =>
+        c.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                status: currentStatus as TaskStatus,
+                done: task.done,
+                completedAt: task.completedAt,
+              }
+            : t
+        )
+      );
+      setNotice("Could not move task.");
     }
   }
 
@@ -465,7 +566,11 @@ export default function DashboardPage() {
     }
   }
 
-  async function handleAddReminder(title: string, at: string) {
+  async function handleAddReminder(
+    title: string,
+    at: string,
+    recurrence: Recurrence = "none"
+  ) {
     if (!activeWorkspace) return;
     const tempId = `temp-${Date.now()}`;
     const optimistic: Reminder = {
@@ -474,6 +579,7 @@ export default function DashboardPage() {
       at,
       done: false,
       createdBy: uid,
+      recurrence,
     };
     setReminders((c) =>
       [...c, optimistic].sort(
@@ -483,7 +589,7 @@ export default function DashboardPage() {
     try {
       const saved = await addReminderToWorkspace(
         activeWorkspace.id,
-        { title, at },
+        { title, at, recurrence },
         uid
       );
       setReminders((c) =>
@@ -508,6 +614,97 @@ export default function DashboardPage() {
     }
   }
 
+  async function handleUpdateReminder(id: string, patch: Partial<Reminder>) {
+    if (!activeWorkspace) return;
+    const prev = reminders.find((r) => r.id === id);
+    if (!prev) return;
+
+    setReminders((c) => c.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+    try {
+      await updateReminderInWorkspace(activeWorkspace.id, id, {
+        title: patch.title,
+        at: patch.at,
+        recurrence: patch.recurrence,
+      });
+      setNotice("Reminder updated.");
+      if (isTeam) {
+        await logActivity(activeWorkspace.id, {
+          type: "reminder_updated",
+          actorId: uid,
+          actorName: myName,
+          targetId: id,
+          targetTitle: patch.title ?? prev.title,
+        }).catch(() => {});
+        refreshActivity();
+      }
+    } catch {
+      setReminders((c) => c.map((r) => (r.id === id ? prev : r)));
+      setNotice("Could not update reminder.");
+    }
+  }
+
+  async function handleSnoozeReminder(id: string, until: string) {
+    if (!activeWorkspace) return;
+    const prev = reminders.find((r) => r.id === id);
+    if (!prev) return;
+
+    setReminders((c) =>
+      c.map((r) => (r.id === id ? { ...r, snoozedUntil: until } : r))
+    );
+    try {
+      await updateReminderInWorkspace(activeWorkspace.id, id, {
+        snoozedUntil: until,
+      });
+      setNotice("Reminder snoozed.");
+      if (isTeam) {
+        await logActivity(activeWorkspace.id, {
+          type: "reminder_snoozed",
+          actorId: uid,
+          actorName: myName,
+          targetId: id,
+          targetTitle: prev.title,
+        }).catch(() => {});
+        refreshActivity();
+      }
+    } catch {
+      setReminders((c) => c.map((r) => (r.id === id ? prev : r)));
+      setNotice("Could not snooze reminder.");
+    }
+  }
+
+  async function handleAssignReminder(
+    id: string,
+    assignedTo: string | null
+  ) {
+    if (!activeWorkspace) return;
+    const prev = reminders.find((r) => r.id === id);
+    if (!prev) return;
+
+    setReminders((c) =>
+      c.map((r) =>
+        r.id === id ? { ...r, assignedTo: assignedTo ?? undefined } : r
+      )
+    );
+    try {
+      await updateReminderInWorkspace(activeWorkspace.id, id, { assignedTo });
+      setNotice(assignedTo ? "Reminder assigned." : "Assignment removed.");
+      if (isTeam && assignedTo) {
+        await logActivity(activeWorkspace.id, {
+          type: "reminder_assigned",
+          actorId: uid,
+          actorName: myName,
+          targetId: id,
+          targetTitle: prev.title,
+          meta: { assignedToName: memberMap[assignedTo] ?? "someone" },
+        }).catch(() => {});
+        refreshActivity();
+      }
+    } catch {
+      setReminders((c) => c.map((r) => (r.id === id ? prev : r)));
+      setNotice("Could not assign reminder.");
+    }
+  }
+
   async function handleToggleReminder(id: string) {
     if (!activeWorkspace) return;
     const reminder = reminders.find((r) => r.id === id);
@@ -522,6 +719,16 @@ export default function DashboardPage() {
       await updateReminderInWorkspace(activeWorkspace.id, id, {
         done: nextDone,
       });
+      if (isTeam && nextDone && !reminder.done) {
+        await logActivity(activeWorkspace.id, {
+          type: "reminder_done",
+          actorId: uid,
+          actorName: myName,
+          targetId: id,
+          targetTitle: reminder.title,
+        }).catch(() => {});
+        refreshActivity();
+      }
     } catch {
       setReminders((c) =>
         c.map((r) => (r.id === id ? { ...r, done: reminder.done } : r))
@@ -564,6 +771,7 @@ export default function DashboardPage() {
       body,
       updatedAt: new Date().toISOString(),
       createdBy: uid,
+      pinned: false,
     };
     setNotes((c) => [optimistic, ...c]);
     try {
@@ -604,6 +812,49 @@ export default function DashboardPage() {
     try {
       await updateNoteInWorkspace(activeWorkspace.id, id, { title, body });
       setNotice("Note updated.");
+      if (isTeam) {
+        await logActivity(activeWorkspace.id, {
+          type: "note_updated",
+          actorId: uid,
+          actorName: myName,
+          targetId: id,
+          targetTitle: title,
+        }).catch(() => {});
+        refreshActivity();
+      }
+    } catch {
+      setNotes((c) => c.map((n) => (n.id === id ? prev : n)));
+      setNotice("Could not update note.");
+    }
+  }
+
+  async function handleTogglePin(id: string, pinned: boolean) {
+    if (!activeWorkspace) return;
+    const prev = notes.find((n) => n.id === id);
+    if (!prev) return;
+    setNotes((c) => {
+      const updated = c.map((n) => (n.id === id ? { ...n, pinned } : n));
+      return [...updated].sort((a, b) => {
+        if (a.pinned && !b.pinned) return -1;
+        if (!a.pinned && b.pinned) return 1;
+        return (
+          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+        );
+      });
+    });
+    try {
+      await updateNoteInWorkspace(activeWorkspace.id, id, { pinned });
+      setNotice(pinned ? "Note pinned." : "Note unpinned.");
+      if (isTeam) {
+        await logActivity(activeWorkspace.id, {
+          type: pinned ? "note_pinned" : "note_unpinned",
+          actorId: uid,
+          actorName: myName,
+          targetId: id,
+          targetTitle: prev.title,
+        }).catch(() => {});
+        refreshActivity();
+      }
     } catch {
       setNotes((c) => c.map((n) => (n.id === id ? prev : n)));
       setNotice("Could not update note.");
@@ -799,6 +1050,9 @@ export default function DashboardPage() {
                 onToggleTask={handleToggleTask}
                 onDeleteTask={handleDeleteTask}
                 onAssignTask={handleAssignTask}
+                onMoveTask={handleMoveTask}
+                workspaceId={activeWorkspace.id}
+                myName={myName}
               />
             )}
 
@@ -806,9 +1060,15 @@ export default function DashboardPage() {
               <RemindersSection
                 reminders={reminders}
                 isTeam={isTeam}
+                isOwner={isOwner}
+                uid={uid}
                 memberMap={memberMap}
+                members={members}
                 notificationPermission={notificationPermission}
                 onAddReminder={handleAddReminder}
+                onUpdateReminder={handleUpdateReminder}
+                onSnoozeReminder={handleSnoozeReminder}
+                onAssignReminder={handleAssignReminder}
                 onToggleReminder={handleToggleReminder}
                 onDeleteReminder={handleDeleteReminder}
                 onEnableNotifications={enableNotifications}
@@ -832,6 +1092,7 @@ export default function DashboardPage() {
                 memberMap={memberMap}
                 onAddNote={handleAddNote}
                 onUpdateNote={handleUpdateNote}
+                onTogglePin={handleTogglePin}
                 onDeleteNote={handleDeleteNote}
               />
             )}
@@ -877,7 +1138,9 @@ export default function DashboardPage() {
         members={members}
         workspaceName={activeWorkspace.name}
         workspaceCode={activeWorkspace.workspaceCode}
+        workspaceId={activeWorkspace.id}
         currentUid={uid}
+        currentName={myName}
         isOwner={isOwner}
         onRename={handleRenameWorkspace}
         onRemoveMember={handleRemoveMember}

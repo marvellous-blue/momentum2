@@ -1,8 +1,21 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { X, Users, Crown, User, Trash2, Save, AlertTriangle } from "lucide-react";
+import {
+  X,
+  Users,
+  Crown,
+  User,
+  Trash2,
+  Save,
+  AlertTriangle,
+  Copy,
+  Check,
+  Link as LinkIcon,
+  Loader2,
+} from "lucide-react";
 import type { WorkspaceMember } from "@/lib/dashboard/types";
+import { createInvite } from "@/lib/dashboard/firestore";
 
 export function ManageTeamModal({
   open,
@@ -10,7 +23,9 @@ export function ManageTeamModal({
   members,
   workspaceName,
   workspaceCode,
+  workspaceId,
   currentUid,
+  currentName,
   isOwner,
   onRename,
   onRemoveMember,
@@ -20,7 +35,9 @@ export function ManageTeamModal({
   members: WorkspaceMember[];
   workspaceName: string;
   workspaceCode: string;
+  workspaceId: string;
   currentUid: string;
+  currentName: string;
   isOwner: boolean;
   onRename: (newName: string) => Promise<void>;
   onRemoveMember: (uid: string) => Promise<void>;
@@ -29,11 +46,19 @@ export function ManageTeamModal({
   const [savingName, setSavingName] = useState(false);
   const [removingUid, setRemovingUid] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const [inviteLink, setInviteLink] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     if (open) {
       setName(workspaceName);
       setError("");
+      setCopiedCode(false);
+      setCopiedLink(false);
+      setInviteLink("");
     }
   }, [open, workspaceName]);
 
@@ -68,6 +93,46 @@ export function ManageTeamModal({
     }
   }
 
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(workspaceCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {}
+  }
+
+  async function generateLink() {
+    if (!isOwner) return;
+    setGenerating(true);
+    setError("");
+    try {
+      const invite = await createInvite({
+        workspaceId,
+        workspaceCode,
+        createdBy: currentUid,
+        createdByName: currentName,
+      });
+      const base =
+        typeof window !== "undefined"
+          ? window.location.origin
+          : "https://momentum.app";
+      setInviteLink(`${base}/invite/${invite.token}`);
+    } catch {
+      setError("Could not generate invite link.");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function copyLink() {
+    if (!inviteLink) return;
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {}
+  }
+
   return (
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
@@ -97,7 +162,6 @@ export function ManageTeamModal({
           </p>
         )}
 
-        {/* Rename */}
         <div className="mt-5">
           <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
             Workspace name
@@ -120,27 +184,80 @@ export function ManageTeamModal({
               </button>
             )}
           </div>
+        </div>
+
+        <div className="mt-4">
+          <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+            Share code
+          </label>
+          <button
+            onClick={copyCode}
+            className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--deep-blue)]/15 bg-white px-3 py-2.5 text-left text-sm hover:bg-[var(--deep-blue)]/5"
+          >
+            <span className="font-mono text-xs font-semibold tracking-wider text-[var(--deep-blue)]">
+              {workspaceCode}
+            </span>
+            <span className="shrink-0 text-[var(--muted)]">
+              {copiedCode ? (
+                <Check size={14} className="text-[var(--teal)]" />
+              ) : (
+                <Copy size={14} />
+              )}
+            </span>
+          </button>
+          <p className="mt-1 text-[10px] text-[var(--muted)]">
+            Anyone with this code can join by typing it on the join screen.
+          </p>
+        </div>
+
+        <div className="mt-4">
+          <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+            Invite link
+          </label>
+          {isOwner && !inviteLink && (
+            <button
+              onClick={generateLink}
+              disabled={generating}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--teal)] bg-[var(--teal)]/5 px-3 py-2.5 text-sm font-medium text-[var(--teal)] hover:bg-[var(--teal)]/10 disabled:opacity-50"
+            >
+              {generating ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <LinkIcon size={14} />
+              )}
+              {generating ? "Generating…" : "Generate invite link"}
+            </button>
+          )}
+          {inviteLink && (
+            <button
+              onClick={copyLink}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-dashed border-[var(--teal)] bg-[var(--teal)]/5 px-3 py-2.5 text-left text-sm hover:bg-[var(--teal)]/10"
+            >
+              <span className="truncate font-mono text-[10px] text-[var(--deep-blue)]">
+                {inviteLink}
+              </span>
+              <span className="shrink-0 text-[var(--teal)]">
+                {copiedLink ? <Check size={14} /> : <Copy size={14} />}
+              </span>
+            </button>
+          )}
           {!isOwner && (
-            <p className="mt-1 text-xs text-[var(--muted)]">
-              Only the workspace owner can rename.
+            <p className="text-[10px] text-[var(--muted)]">
+              Only the workspace owner can generate invite links.
+            </p>
+          )}
+          {inviteLink && (
+            <p className="mt-1 text-[10px] text-[var(--muted)]">
+              Expires in 7 days. Anyone with this link can join.
             </p>
           )}
         </div>
 
-        {/* Share code */}
-        <div className="mt-4 flex items-center gap-2 rounded-lg border border-dashed border-[var(--teal)] bg-[var(--teal)]/5 px-3 py-2 text-xs">
-          <span className="text-[var(--muted)]">Share code:</span>
-          <span className="font-mono tracking-wider text-[var(--ink)]">
-            {workspaceCode}
-          </span>
-        </div>
-
-        {/* Members */}
         <div className="mt-5">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
             Members ({members.length})
           </p>
-          <div className="max-h-[45vh] overflow-y-auto">
+          <div className="max-h-[30vh] overflow-y-auto">
             {members.length === 0 ? (
               <p className="py-4 text-center text-sm text-[var(--muted)]">
                 No members yet.
@@ -150,8 +267,7 @@ export function ManageTeamModal({
                 {members.map((m) => {
                   const isSelf = m.uid === currentUid;
                   const isWorkspaceOwner = m.role === "owner";
-                  const canRemove =
-                    isOwner && !isSelf && !isWorkspaceOwner;
+                  const canRemove = isOwner && !isSelf && !isWorkspaceOwner;
                   return (
                     <li
                       key={m.uid}
@@ -170,11 +286,6 @@ export function ManageTeamModal({
                           {isSelf && (
                             <span className="ml-2 rounded-full bg-[var(--deep-blue)]/5 px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted)]">
                               You
-                            </span>
-                          )}
-                          {isWorkspaceOwner && (
-                            <span className="ml-2 rounded-full bg-[var(--teal)]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--teal)]">
-                              Owner
                             </span>
                           )}
                         </p>
@@ -201,11 +312,6 @@ export function ManageTeamModal({
             )}
           </div>
         </div>
-
-        <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
-          Invite people by sharing the code above. They can join from the
-          &ldquo;Join a workspace&rdquo; screen.
-        </p>
       </div>
     </div>
   );
