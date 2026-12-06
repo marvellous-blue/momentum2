@@ -32,13 +32,15 @@ export function Header({
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--deep-blue)]/10 bg-[var(--white)]/95 px-4 py-4 backdrop-blur sm:px-7 lg:px-10">
       <div className="flex items-center justify-between gap-3">
+
         <div className="flex items-center gap-3 lg:hidden">
           <Image
             src="/images/momentum-logo.png"
             alt="Momentum"
-            width={180}
-            height={60}
-            className="h-9 w-9 object-contain"
+            width={360}
+            height={120}
+            className="h-20 w-auto object-contain lg:h-10"
+            priority
           />
         </div>
 
@@ -90,10 +92,10 @@ export function Header({
       </div>
 
       <div className="mt-4 lg:hidden">
-        <p className="text-xs text-[var(--muted)]">
+        <p className="text-lg text-[var(--muted)] lg:text-lg">
           {fullName ? `Welcome, ${fullName}` : "Your workspace"}
         </p>
-        <h1 className="mt-1 text-xl font-semibold">{pageTitles[section]}</h1>
+        <h1 className="mt-1 text-2xl font-semibold">{pageTitles[section]}</h1>
       </div>
     </header>
   );

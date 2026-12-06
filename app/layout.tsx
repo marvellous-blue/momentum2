@@ -1,38 +1,40 @@
-import type { Metadata } from "next";
-// import { Instrument_Serif, Space_Grotesk } from "next/font/google";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 
-import localFont from 'next/font/local';
+import localFont from "next/font/local";
 
 const instrumentSerif = localFont({
-  src: './fonts/InstrumentSerif-Regular.woff2', 
-  variable: '--font-instrument-serif',
-  display: 'swap',
+  src: "./fonts/InstrumentSerif-Regular.woff2",
+  variable: "--font-instrument-serif",
+  display: "swap",
 });
 
-// const instrumentSerif = Instrument_Serif({
-//   variable: "--font-instrument",
-//   subsets: ["latin"],
-//   weight: "400",
-// });
-
-// const spaceGrotesk = Space_Grotesk({
-//   variable: "--font-space",
-//   subsets: ["latin"],
-// });
-
 const spaceGrotesk = localFont({
-  src: './fonts/SpaceGrotesk-Variable.woff2',
-  weight: '300 700',
-  variable: '--font-space',
-  display: 'swap',
+  src: "./fonts/SpaceGrotesk-Variable.woff2",
+  weight: "300 700",
+  variable: "--font-space",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
   title: "Momentum",
   description: "A simple way to get your day back on track.",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Momentum",
+  },
+  icons: {
+    icon: "/icon-192.png",
+    apple: "/icon-192.png",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#12486C",
 };
 
 export default function RootLayout({
@@ -42,6 +44,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
+      <head>
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <link rel="apple-touch-icon" href="/icon-192.png" />
+      </head>
       <body
         className={`${instrumentSerif.variable} ${spaceGrotesk.variable}`}
       >

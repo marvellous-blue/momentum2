@@ -18,13 +18,13 @@ export default function Header() {
     <header className="relative z-50 px-5 py-5 md:px-10 lg:px-16">
       <div className="mx-auto max-w-7xl">
         <div className="flex items-center justify-between">
-          <Link href="/" className="relative z-50 flex items-center">
+                    <Link href="/" className="flex items-center gap-3">
             <Image
               src="/images/momentum-logo.png"
               alt="Momentum"
-              width={180}
-              height={60}
-              className="h-auto w-32 sm:w-36"
+              width={320}
+              height={100}
+              className="h-20 w-auto object-contain"
               priority
             />
           </Link>
@@ -36,10 +36,6 @@ export default function Header() {
             >
               Dashboard
             </Link>
-
-            
-
-            
 
             <Link
               href="/about"
@@ -79,6 +75,7 @@ export default function Header() {
           <div className="fixed inset-0 -z-10 bg-[var(--cream)] px-5 pt-28 md:hidden">
             <div className="flex min-h-full flex-col justify-between pb-10">
               <nav className="flex flex-col">
+                
                 <Link
                   href="/dashboard"
                   onClick={() => setIsOpen(false)}
@@ -87,10 +84,6 @@ export default function Header() {
                 >
                   Dashboard
                 </Link>
-
-                
-
-              
 
                 <Link
                   href="/about"

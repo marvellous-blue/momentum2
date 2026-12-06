@@ -1,16 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Users } from "lucide-react";
+import { Check, Copy, Users, UserPlus } from "lucide-react";
 import type { Workspace } from "@/lib/dashboard/types";
 
 export function TeamBanner({
   workspace,
   memberCount,
+  isOwner,
   onManage,
 }: {
   workspace: Workspace;
   memberCount: number;
+  isOwner: boolean;
   onManage: () => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -59,6 +61,17 @@ export function TeamBanner({
               <Copy size={12} className="text-[var(--muted)]" />
             )}
           </button>
+
+          {isOwner && (
+            <button
+              onClick={onManage}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--teal)]/10 px-3 py-1.5 text-xs font-medium text-[var(--teal)] hover:bg-[var(--teal)]/15"
+              title="Invite teammates"
+            >
+              <UserPlus size={12} />
+              Invite
+            </button>
+          )}
 
           <button
             onClick={onManage}

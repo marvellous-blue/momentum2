@@ -1,19 +1,31 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Hash, Sparkles, User, Users, X } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Hash,
+  Link as LinkIcon,
+  Loader2,
+  Sparkles,
+  User,
+  Users,
+  X,
+} from "lucide-react";
 import type { Workspace } from "@/lib/dashboard/types";
-import { createWorkspace } from "@/lib/dashboard/firestore";
+import { createWorkspace, createInvite } from "@/lib/dashboard/firestore";
 import { JoinWorkspaceForm } from "./JoinWorkspaceForm";
 
 type Step = "choose" | "teamForm" | "join" | "success";
 
 export function CreateWorkspaceModal({
   uid,
+  currentName,
   onClose,
   onCreated,
 }: {
   uid: string;
+  currentName: string;
   onClose: () => void;
   onCreated: (ws: Workspace) => void;
 }) {
@@ -22,6 +34,9 @@ export function CreateWorkspaceModal({
   const [teamSize, setTeamSize] = useState<string>("");
   const [created, setCreated] = useState<Workspace | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [inviteLink, setInviteLink] = useState("");
+  const [generating, setGenerating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -69,6 +84,38 @@ export function CreateWorkspaceModal({
       await navigator.clipboard.writeText(created.workspaceCode);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
+    } catch {}
+  }
+
+  async function generateLink() {
+    if (!created) return;
+    setGenerating(true);
+    setError("");
+    try {
+      const invite = await createInvite({
+        workspaceId: created.id,
+        workspaceCode: created.workspaceCode,
+        createdBy: uid,
+        createdByName: currentName,
+      });
+      const base =
+        typeof window !== "undefined"
+          ? window.location.origin
+          : "https://momentum.app";
+      setInviteLink(`${base}/invite/${invite.token}`);
+    } catch {
+      setError("Could not generate invite link.");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function copyLink() {
+    if (!inviteLink) return;
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
     } catch {}
   }
 
@@ -222,25 +269,72 @@ export function CreateWorkspaceModal({
               </span>
             </div>
             <h2 className="mt-2 text-2xl font-semibold">
-              Share this code with your team
+              Share this with your team
             </h2>
-            <div className="mt-5 flex items-center gap-2 rounded-2xl border border-dashed border-[var(--teal)] bg-[var(--teal)]/5 px-4 py-4">
-              <span className="font-mono text-xl tracking-widest">
-                {created.workspaceCode}
-              </span>
-              <button
-                onClick={copyCode}
-                className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-[var(--deep-blue)]/15 bg-white px-3 py-2 text-xs hover:bg-[var(--deep-blue)]/5"
-              >
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-                {copied ? "Copied" : "Copy"}
-              </button>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              Anyone with this code or link can join <b>{created.name}</b>.
+            </p>
+
+            <div className="mt-5">
+              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                Share code
+              </p>
+              <div className="flex items-center gap-2 rounded-2xl border border-dashed border-[var(--teal)] bg-[var(--teal)]/5 px-4 py-3">
+                <span className="font-mono text-lg tracking-widest text-[var(--ink)]">
+                  {created.workspaceCode}
+                </span>
+                <button
+                  onClick={copyCode}
+                  className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-[var(--deep-blue)]/15 bg-white px-3 py-2 text-xs hover:bg-[var(--deep-blue)]/5"
+                >
+                  {copied ? <Check size={14} /> : <Copy size={14} />}
+                  {copied ? "Copied" : "Copy"}
+                </button>
+              </div>
             </div>
+
+            <div className="mt-4">
+              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                Or an invite link
+              </p>
+              {!inviteLink ? (
+                <button
+                  onClick={generateLink}
+                  disabled={generating}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--teal)] bg-[var(--teal)]/5 px-4 py-3 text-sm font-medium text-[var(--teal)] hover:bg-[var(--teal)]/10 disabled:opacity-50"
+                >
+                  {generating ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <LinkIcon size={14} />
+                  )}
+                  {generating ? "Generating…" : "Generate invite link"}
+                </button>
+              ) : (
+                <button
+                  onClick={copyLink}
+                  className="flex w-full items-center justify-between gap-2 rounded-2xl border border-dashed border-[var(--teal)] bg-[var(--teal)]/5 px-4 py-3 text-left text-sm hover:bg-[var(--teal)]/10"
+                >
+                  <span className="truncate font-mono text-[11px] text-[var(--deep-blue)]">
+                    {inviteLink}
+                  </span>
+                  <span className="shrink-0 text-[var(--teal)]">
+                    {copiedLink ? <Check size={14} /> : <Copy size={14} />}
+                  </span>
+                </button>
+              )}
+              {inviteLink && (
+                <p className="mt-1 text-[10px] text-[var(--muted)]">
+                  Expires in 7 days. Anyone with this link can join.
+                </p>
+              )}
+            </div>
+
             <button
               onClick={() => onCreated(created)}
               className="mt-6 w-full rounded-xl bg-[var(--deep-blue)] px-4 py-3 text-sm text-white hover:opacity-90"
             >
-              Switch to this workspace
+              Open workspace
             </button>
           </>
         )}

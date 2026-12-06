@@ -57,10 +57,12 @@ import { AssistantSection } from "./AssistantSection";
 import { NotesSection } from "./NotesSection";
 import { TeamSection } from "./TeamSection";
 import { TeamBanner } from "./TeamBanner";
+import { WorkspacePill } from "./WorkspacePill";
 import { ManageTeamModal } from "./ManageTeamModal";
 import { useNotifications } from "./Notification";
 import { WorkspaceSetup } from "./WorkspaceSetup";
 import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
+import { InstallPrompt } from "./InstallPrompt";
 
 function nextDueDate(dueDate: string, recurrence: Recurrence): string {
   const base = dueDate ? new Date(`${dueDate}T23:59:59`) : new Date();
@@ -957,7 +959,7 @@ export default function DashboardPage() {
   return (
     <div className="relative min-h-screen bg-[var(--cream)] text-[var(--ink)]">
       <div className="flex min-h-screen">
-        <Sidebar
+                <Sidebar
           section={section}
           onChangeSection={changeSection}
           fullName={fullName}
@@ -969,6 +971,8 @@ export default function DashboardPage() {
           onChangeWorkspace={setActiveWorkspaceId}
           onNewWorkspace={() => setCreateOpen(true)}
           onOpenTour={openTour}
+          isOwner={isOwner}
+          onOpenManage={() => setManageOpen(true)}
         />
 
         <div className="min-w-0 flex-1">
@@ -986,11 +990,21 @@ export default function DashboardPage() {
             isTeam={isTeam}
           />
 
-          <section className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-7 sm:py-8 lg:px-10">
+            <section className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-7 sm:py-8 lg:px-10">
+              <WorkspacePill
+                workspace={activeWorkspace}
+                memberCount={members.length}
+                isOwner={isOwner}
+                onManage={() => setManageOpen(true)}
+              />
+
+              <InstallPrompt/>
+
             {isTeam && section !== "Team" && (
               <TeamBanner
                 workspace={activeWorkspace}
                 memberCount={members.length}
+                isOwner={isOwner}
                 onManage={() => setManageOpen(true)}
               />
             )}
@@ -1127,6 +1141,7 @@ export default function DashboardPage() {
       {createOpen && (
         <CreateWorkspaceModal
           uid={uid}
+          currentName={myName}
           onClose={() => setCreateOpen(false)}
           onCreated={handleWorkspaceCreated}
         />

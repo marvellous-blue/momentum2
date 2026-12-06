@@ -2,7 +2,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
-import { ArrowRight, Copy, Plus, Sparkles, Check } from "lucide-react";
+import { ArrowRight, Copy, Plus, Sparkles, Check, UserPlus } from "lucide-react";
 import { useState } from "react";
 import type { Section, Workspace } from "@/lib/dashboard/types";
 import { navigation } from "@/lib/dashboard/constants";
@@ -19,6 +19,8 @@ export function Sidebar({
   onChangeWorkspace,
   onNewWorkspace,
   onOpenTour,
+  isOwner,
+  onOpenManage,
 }: {
   section: Section;
   onChangeSection: (s: Section) => void;
@@ -31,6 +33,8 @@ export function Sidebar({
   onChangeWorkspace: (id: string) => void;
   onNewWorkspace: () => void;
   onOpenTour: () => void;
+  isOwner: boolean;
+  onOpenManage: () => void;
 }) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
@@ -73,20 +77,32 @@ export function Sidebar({
         </select>
 
         {workspace.type === "team" && (
-          <button
-            onClick={copyCode}
-            className="mt-2 flex w-full items-center gap-2 rounded-lg border border-dashed border-[var(--teal)] bg-[var(--teal)]/5 px-2.5 py-2 text-xs"
-            title="Share this code so others can join"
-          >
-            <span className="font-mono tracking-wider text-[var(--ink)]">
-              {workspace.workspaceCode}
-            </span>
-            {copied ? (
-              <Check size={12} className="ml-auto" />
-            ) : (
-              <Copy size={12} className="ml-auto text-[var(--muted)]" />
+          <>
+            <button
+              onClick={copyCode}
+              className="mt-2 flex w-full items-center gap-2 rounded-lg border border-dashed border-[var(--teal)] bg-[var(--teal)]/5 px-2.5 py-2 text-xs"
+              title="Share this code so others can join"
+            >
+              <span className="font-mono tracking-wider text-[var(--ink)]">
+                {workspace.workspaceCode}
+              </span>
+              {copied ? (
+                <Check size={12} className="ml-auto" />
+              ) : (
+                <Copy size={12} className="ml-auto text-[var(--muted)]" />
+              )}
+            </button>
+
+            {isOwner && (
+              <button
+                onClick={onOpenManage}
+                className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--teal)]/10 px-2.5 py-2 text-xs font-medium text-[var(--teal)] hover:bg-[var(--teal)]/15"
+              >
+                <UserPlus size={12} />
+                Invite teammates
+              </button>
             )}
-          </button>
+          </>
         )}
       </div>
 
