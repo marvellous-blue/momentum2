@@ -5,7 +5,7 @@ import Link from "next/link";
 import { FcGoogle } from "react-icons/fc";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { signInWithPopup, createUserWithEmailAndPassword } from "firebase/auth";
+import { signInWithPopup, createUserWithEmailAndPassword, onAuthStateChanged } from "firebase/auth";
 import { doc, setDoc } from "firebase/firestore";
 import { auth, googleprovider, db } from "@/lib/firebase";
 
@@ -23,7 +23,20 @@ export default function CreateAccount() {
       ? localStorage.getItem("momentum_pending_invite_token")
       : null;
 
-  function redirectAfterAuth() {
+  function waitForAuthReady(): Promise<void> {
+    return new Promise((resolve) => {
+      const unsub = onAuthStateChanged(auth, (user) => {
+        if (user) {
+          unsub();
+          resolve();
+        }
+      });
+    });
+  }
+
+  async function redirectAfterAuth() {
+    await waitForAuthReady();
+    await new Promise((r) => setTimeout(r, 800));
     if (pendingInvite) {
       router.replace(`/invite/${pendingInvite}`);
     } else {
@@ -38,7 +51,7 @@ export default function CreateAccount() {
     try {
       const result = await signInWithPopup(auth, googleprovider);
       if (result.user) {
-        redirectAfterAuth();
+        await redirectAfterAuth();
       }
     } catch (err: unknown) {
       const message =
@@ -78,7 +91,7 @@ export default function CreateAccount() {
         createdAt: new Date().toISOString(),
       });
 
-      redirectAfterAuth();
+      await redirectAfterAuth();
     } catch (err: any) {
       let message = "Unable to create account.";
 

@@ -31,6 +31,8 @@ export default function InvitePage() {
         return;
       }
 
+      await new Promise((r) => setTimeout(r, 800));
+
       try {
         const invite = await findInviteByToken(token);
         if (!invite) {
