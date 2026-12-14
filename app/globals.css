@@ -9,7 +9,10 @@
   --ink: #102d40;
   --muted: #527080;
 
-  --heading-font: var(--font-instrument), serif;
+  /* FIX: layout.tsx registers these fonts as --font-instrument-serif and
+     --font-space. The old file pointed at --font-instrument, which doesn't
+     exist, so your headings were silently falling back to the default serif. */
+  --heading-font: var(--font-instrument-serif), serif;
   --body-font: var(--font-space), sans-serif;
 }
 
@@ -54,6 +57,59 @@ button:active {
 ::selection {
   background: var(--mint);
   color: var(--deep-blue);
+}
+
+:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 3px;
+}
+
+/* Heading font helper, so you don't repeat style={{ fontFamily }} everywhere */
+.font-display {
+  font-family: var(--heading-font);
+  font-weight: 400;
+}
+
+/* The one orchestrated moment: the hero rises in, in sequence.
+   Set the order with style={{ "--d": "120ms" }} */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+
+/* Small swap used when a tab or a new testimonial appears */
+@keyframes swap {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.swap {
+  animation: swap 0.4s ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .rise,
+  .swap {
+    animation: none;
+  }
 }
 
 

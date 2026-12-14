@@ -5,9 +5,14 @@ import Link from "next/link";
 import { FcGoogle } from "react-icons/fc";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { signInWithPopup, createUserWithEmailAndPassword, onAuthStateChanged } from "firebase/auth";
+import {
+  signInWithPopup,
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+} from "firebase/auth";
 import { doc, setDoc } from "firebase/firestore";
 import { auth, googleprovider, db } from "@/lib/firebase";
+import { syncPublicProfile } from "@/lib/dashboard/firestore";
 
 export default function CreateAccount() {
   const [loading, setLoading] = useState(false);
@@ -51,6 +56,24 @@ export default function CreateAccount() {
     try {
       const result = await signInWithPopup(auth, googleprovider);
       if (result.user) {
+        const displayName =
+          result.user.displayName ||
+          result.user.email?.split("@")[0] ||
+          "Member";
+        try {
+          await setDoc(
+            doc(db, "users", result.user.uid),
+            {
+              fullName: displayName,
+              email: result.user.email || "",
+              createdAt: new Date().toISOString(),
+            },
+            { merge: true }
+          );
+        } catch {}
+        try {
+          await syncPublicProfile(result.user.uid, displayName);
+        } catch {}
         await redirectAfterAuth();
       }
     } catch (err: unknown) {
@@ -90,6 +113,10 @@ export default function CreateAccount() {
         email,
         createdAt: new Date().toISOString(),
       });
+
+      try {
+        await syncPublicProfile(user.uid, fullName);
+      } catch {}
 
       await redirectAfterAuth();
     } catch (err: any) {

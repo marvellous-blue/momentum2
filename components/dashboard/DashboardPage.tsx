@@ -123,7 +123,7 @@ export default function DashboardPage() {
     return map;
   }, [members]);
 
-  const myName = memberMap[uid] || fullName || "Member";
+  const myName = fullName || memberMap[uid] || "Member";
 
   const unreadCount = useMemo(() => {
     return activities.filter(
@@ -951,7 +951,13 @@ export default function DashboardPage() {
   if (checking || loadingWorkspaces) return null;
 
   if (workspaces.length === 0) {
-    return <WorkspaceSetup uid={uid} onCreated={handleWorkspaceCreated} />;
+    return (
+      <WorkspaceSetup
+        uid={uid}
+        myName={myName}
+        onCreated={handleWorkspaceCreated}
+      />
+    );
   }
 
   if (!activeWorkspace) return null;
@@ -959,7 +965,7 @@ export default function DashboardPage() {
   return (
     <div className="relative min-h-screen bg-[var(--cream)] text-[var(--ink)]">
       <div className="flex min-h-screen">
-                <Sidebar
+        <Sidebar
           section={section}
           onChangeSection={changeSection}
           fullName={fullName}
@@ -990,15 +996,15 @@ export default function DashboardPage() {
             isTeam={isTeam}
           />
 
-            <section className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-7 sm:py-8 lg:px-10">
-              <WorkspacePill
-                workspace={activeWorkspace}
-                memberCount={members.length}
-                isOwner={isOwner}
-                onManage={() => setManageOpen(true)}
-              />
+          <section className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-7 sm:py-8 lg:px-10">
+            <WorkspacePill
+              workspace={activeWorkspace}
+              memberCount={members.length}
+              isOwner={isOwner}
+              onManage={() => setManageOpen(true)}
+            />
 
-              <InstallPrompt/>
+            <InstallPrompt />
 
             {isTeam && section !== "Team" && (
               <TeamBanner

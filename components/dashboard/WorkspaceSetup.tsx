@@ -10,9 +10,11 @@ type Step = "choose" | "teamForm" | "join" | "success";
 
 export function WorkspaceSetup({
   uid,
+  myName,
   onCreated,
 }: {
   uid: string;
+  myName: string;
   onCreated: (ws: Workspace) => void;
 }) {
   const [step, setStep] = useState<Step>("choose");
@@ -31,6 +33,7 @@ export function WorkspaceSetup({
         ownerId: uid,
         name: "Personal",
         type: "personal",
+        ownerName: myName,
       });
       onCreated(ws);
     } catch {
@@ -51,6 +54,7 @@ export function WorkspaceSetup({
         name,
         type: "team",
         teamSize: teamSize ? Number(teamSize) : undefined,
+        ownerName: myName,
       });
       setCreated(ws);
       setStep("success");
@@ -79,7 +83,7 @@ export function WorkspaceSetup({
               What do you want to use Momentum for?
             </h1>
             <p className="mt-2 text-sm text-[var(--muted)]">
-              Create your own space, or join one someone shared with you.
+              You can create the other type later — nothing is permanent.
             </p>
 
             {error && (
@@ -211,6 +215,7 @@ export function WorkspaceSetup({
         {step === "join" && (
           <JoinWorkspaceForm
             uid={uid}
+            myName={myName}
             onJoined={onCreated}
             onBack={() => setStep("choose")}
           />

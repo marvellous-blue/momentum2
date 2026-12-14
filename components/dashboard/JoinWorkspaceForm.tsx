@@ -1,16 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, Copy, X } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 import type { Workspace } from "@/lib/dashboard/types";
 import { findWorkspaceByCode, joinWorkspace } from "@/lib/dashboard/firestore";
 
 export function JoinWorkspaceForm({
   uid,
+  myName,
   onJoined,
   onBack,
 }: {
   uid: string;
+  myName: string;
   onJoined: (ws: Workspace) => void;
   onBack: () => void;
 }) {
@@ -24,7 +26,7 @@ export function JoinWorkspaceForm({
     setError("");
     setFound(null);
 
-    const trimmed = code.trim();
+    const trimmed = code.trim().toUpperCase();
     if (!trimmed) {
       setError("Enter a workspace code.");
       return;
@@ -50,10 +52,21 @@ export function JoinWorkspaceForm({
     setBusy(true);
     setError("");
     try {
-      await joinWorkspace(uid, found.id);
+      await joinWorkspace(
+        uid,
+        found.id,
+        { type: "code", code: found.workspaceCode },
+        myName
+      );
       onJoined(found);
-    } catch {
-      setError("Could not join the workspace. Try again.");
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Could not join the workspace.";
+      setError(
+        msg.includes("permission-denied")
+          ? "You don't have permission to join this workspace."
+          : "Could not join the workspace. Try again."
+      );
       setBusy(false);
     }
   }
@@ -70,8 +83,7 @@ export function JoinWorkspaceForm({
 
       <h1 className="mt-3 text-2xl font-semibold">Join a workspace</h1>
       <p className="mt-2 text-sm text-[var(--muted)]">
-        Enter the code someone shared with you. Ask them to copy it from their
-        sidebar.
+        Enter the code someone shared with you.
       </p>
 
       {error && (
@@ -82,9 +94,7 @@ export function JoinWorkspaceForm({
 
       {!found ? (
         <form onSubmit={handleLookup} className="mt-5">
-          <label className="mb-2 block text-sm font-medium">
-            Workspace code
-          </label>
+          <label className="mb-2 block text-sm font-medium">Workspace code</label>
           <input
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
@@ -110,16 +120,9 @@ export function JoinWorkspaceForm({
           <div className="mt-2 rounded-2xl border border-[var(--deep-blue)]/10 p-4">
             <h2 className="text-lg font-semibold">{found.name}</h2>
             <p className="mt-1 text-xs text-[var(--muted)]">
-              {found.type === "team" ? "Team workspace" : "Personal workspace"}
-              {typeof found.teamSize === "number" && found.teamSize > 0
-                ? ` · ${found.teamSize} people`
-                : ""}
+              Team workspace ·{" "}
+              <span className="font-mono">{found.workspaceCode}</span>
             </p>
-            <div className="mt-3 flex items-center gap-2 rounded-lg border border-dashed border-[var(--teal)] bg-[var(--teal)]/5 px-3 py-2 text-xs">
-              <span className="font-mono tracking-widest text-[var(--ink)]">
-                {found.workspaceCode}
-              </span>
-            </div>
           </div>
 
           <div className="mt-4 flex gap-2">

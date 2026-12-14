@@ -52,6 +52,7 @@ export type Workspace = {
 export type WorkspaceMember = {
   uid: string;
   name: string;
+  displayName?: string;
   email: string;
   role: "owner" | "admin" | "member";
   joinedAt: number;
@@ -67,6 +68,16 @@ export type Invite = {
   createdAt: number;
   expiresAt: string;
   revoked: boolean;
+};
+
+export type JoinProof = {
+  id: string;
+  uid: string;
+  workspaceId: string;
+  joinedVia: "code" | "invite";
+  proofCode?: string;
+  proofToken?: string;
+  createdAt: number;
 };
 
 export type ActivityType =

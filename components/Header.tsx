@@ -52,10 +52,10 @@ export default function Header() {
             </Link>
 
             <Link
-              href="/dashboard"
+              href="/create-account"
               className="flex items-center gap-2 rounded-full bg-[var(--deep-blue)] px-5 py-3 text-[16px] font-medium text-white transition-transform hover:-translate-y-0.5"
             >
-              Open Dashboard
+              Login
               <ArrowUpRight size={16} />
             </Link>
           </nav>

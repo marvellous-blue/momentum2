@@ -6,7 +6,6 @@ import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import {
   findInviteByToken,
-  findWorkspaceByCode,
   joinWorkspace,
 } from "@/lib/dashboard/firestore";
 import { CheckCircle2, AlertTriangle, Loader2 } from "lucide-react";
@@ -54,27 +53,34 @@ export default function InvitePage() {
           return;
         }
 
-        const ws = await findWorkspaceByCode(invite.workspaceCode);
-        if (!ws) {
-          setStatus("error");
-          setErrorMsg("The workspace this invite belongs to no longer exists.");
-          return;
-        }
-
-        setWorkspaceName(ws.name);
+        setWorkspaceName("the workspace");
         setStatus("joining");
 
-        await joinWorkspace(user.uid, ws.id);
-        setStatus("success");
+        const displayName =
+          user.displayName || user.email?.split("@")[0] || "Member";
 
+        await joinWorkspace(
+          user.uid,
+          invite.workspaceId,
+          { type: "invite", token },
+          displayName
+        );
+
+        setStatus("success");
         localStorage.removeItem("momentum_pending_invite_token");
 
         setTimeout(() => {
           router.replace("/dashboard");
         }, 1500);
-      } catch {
+      } catch (err: unknown) {
         setStatus("error");
-        setErrorMsg("Something went wrong while joining.");
+        const msg =
+          err instanceof Error ? err.message : "Something went wrong while joining.";
+        setErrorMsg(
+          msg.includes("permission-denied")
+            ? "You don't have permission to join this workspace."
+            : "Something went wrong while joining."
+        );
       }
     });
 
@@ -107,8 +113,7 @@ export default function InvitePage() {
             </div>
             <h1 className="mt-6 text-2xl font-semibold">You're in!</h1>
             <p className="mt-2 text-sm text-[var(--muted)]">
-              You have successfully joined <strong>{workspaceName}</strong>.
-              Redirecting you to the dashboard...
+              You have successfully joined. Redirecting you to the dashboard...
             </p>
           </>
         )}

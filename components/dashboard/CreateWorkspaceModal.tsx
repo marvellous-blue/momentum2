@@ -48,6 +48,7 @@ export function CreateWorkspaceModal({
         ownerId: uid,
         name: "Personal",
         type: "personal",
+        ownerName: currentName,
       });
       onCreated(ws);
     } catch {
@@ -68,6 +69,7 @@ export function CreateWorkspaceModal({
         name,
         type: "team",
         teamSize: teamSize ? Number(teamSize) : undefined,
+        ownerName: currentName,
       });
       setCreated(ws);
       setStep("success");
@@ -94,6 +96,7 @@ export function CreateWorkspaceModal({
     try {
       const invite = await createInvite({
         workspaceId: created.id,
+        workspaceName: created.name,
         workspaceCode: created.workspaceCode,
         createdBy: uid,
         createdByName: currentName,
@@ -101,7 +104,7 @@ export function CreateWorkspaceModal({
       const base =
         typeof window !== "undefined"
           ? window.location.origin
-          : "https://momentum.app";
+          : "https://momentum-1b4b0.web.app";
       setInviteLink(`${base}/invite/${invite.token}`);
     } catch {
       setError("Could not generate invite link.");
@@ -255,6 +258,7 @@ export function CreateWorkspaceModal({
         {step === "join" && (
           <JoinWorkspaceForm
             uid={uid}
+            myName={currentName}
             onJoined={onCreated}
             onBack={() => setStep("choose")}
           />

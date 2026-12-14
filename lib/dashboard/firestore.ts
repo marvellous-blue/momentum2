@@ -10,8 +10,10 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import type {
@@ -40,6 +42,16 @@ export function generateWorkspaceCode(name: string) {
     suffix += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
   }
   return `${prefix}-${suffix}`;
+}
+
+function generateInviteToken(): string {
+  const chars =
+    "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  let token = "";
+  for (let i = 0; i < 40; i++) {
+    token += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return token;
 }
 
 export async function getUserWorkspaces(uid: string): Promise<Workspace[]> {
@@ -74,10 +86,15 @@ export async function createWorkspace(params: {
   name: string;
   type: WorkspaceType;
   teamSize?: number;
+  ownerName: string;
 }): Promise<Workspace> {
   const code = generateWorkspaceCode(params.name);
+  const wsRef = doc(collection(db, "workspaces"));
+  const displayName = (params.ownerName || "Member").trim().slice(0, 100) || "Member";
 
-  const wsRef = await addDoc(collection(db, "workspaces"), {
+  const batch = writeBatch(db);
+
+  batch.set(wsRef, {
     name: params.name,
     type: params.type,
     ownerId: params.ownerId,
@@ -86,19 +103,32 @@ export async function createWorkspace(params: {
     createdAt: serverTimestamp(),
   });
 
-  await setDoc(doc(db, "workspaceMembers", `${wsRef.id}_${params.ownerId}`), {
-    uid: params.ownerId,
+  batch.set(doc(db, "workspaceCodes", code), {
     workspaceId: wsRef.id,
-    role: "owner",
-    joinedAt: serverTimestamp(),
-    lastSeenActivityAt: serverTimestamp(),
+    workspaceName: params.name,
+    createdAt: serverTimestamp(),
   });
 
-  await setDoc(
+  batch.set(
+    doc(db, "workspaceMembers", `${wsRef.id}_${params.ownerId}`),
+    {
+      uid: params.ownerId,
+      workspaceId: wsRef.id,
+      role: "owner",
+      joinedAt: serverTimestamp(),
+      lastSeenActivityAt: serverTimestamp(),
+      joinedVia: "creator",
+      displayName,
+    }
+  );
+
+  batch.set(
     doc(db, "users", params.ownerId),
     { defaultWorkspaceId: wsRef.id },
     { merge: true }
   );
+
+  await batch.commit();
 
   return {
     id: wsRef.id,
@@ -117,46 +147,95 @@ export async function findWorkspaceByCode(
   const code = rawCode.trim().toUpperCase();
   if (!code) return null;
 
-  const snap = await getDocs(
-    query(collection(db, "workspaces"), where("workspaceCode", "==", code))
-  );
-
-  if (snap.empty) return null;
-  const docSnap = snap.docs[0];
-  const data = docSnap.data();
+  const snap = await getDoc(doc(db, "workspaceCodes", code));
+  if (!snap.exists()) return null;
+  const data = snap.data();
 
   return {
-    id: docSnap.id,
-    name: data.name,
-    type: data.type,
-    ownerId: data.ownerId,
-    workspaceCode: data.workspaceCode,
-    teamSize: data.teamSize,
+    id: data.workspaceId as string,
+    name: (data.workspaceName as string) ?? "",
+    type: "team",
+    ownerId: "",
+    workspaceCode: code,
+    teamSize: undefined,
     createdAt: data.createdAt?.toMillis?.() ?? 0,
   };
 }
 
-export async function joinWorkspace(
+async function writeJoinProof(
+  workspaceId: string,
   uid: string,
-  workspaceId: string
+  proof:
+    | { type: "code"; code: string }
+    | { type: "invite"; token: string }
 ): Promise<void> {
-  await setDoc(
-    doc(db, "workspaceMembers", `${workspaceId}_${uid}`),
-    {
+  if (proof.type === "code") {
+    await setDoc(doc(db, "joinProofs", `${workspaceId}_${uid}`), {
       uid,
       workspaceId,
-      role: "member",
-      joinedAt: serverTimestamp(),
-      lastSeenActivityAt: serverTimestamp(),
-    },
-    { merge: true }
-  );
+      joinedVia: "code",
+      proofCode: proof.code,
+      createdAt: serverTimestamp(),
+    });
+  } else {
+    await setDoc(doc(db, "joinProofs", `${workspaceId}_${uid}`), {
+      uid,
+      workspaceId,
+      joinedVia: "invite",
+      proofToken: proof.token,
+      createdAt: serverTimestamp(),
+    });
+  }
 }
 
-function displayName(fullName: string, email: string) {
-  if (fullName && fullName.trim()) return fullName.trim();
-  if (email && email.includes("@")) return email.split("@")[0];
-  return "Member";
+async function deleteJoinProof(
+  workspaceId: string,
+  uid: string
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, "joinProofs", `${workspaceId}_${uid}`));
+  } catch {}
+}
+
+export async function joinWorkspace(
+  uid: string,
+  workspaceId: string,
+  proof:
+    | { type: "code"; code: string }
+    | { type: "invite"; token: string },
+  displayName: string
+): Promise<void> {
+  const name = (displayName || "Member").trim().slice(0, 100) || "Member";
+
+  await writeJoinProof(workspaceId, uid, proof);
+
+  try {
+    await setDoc(
+      doc(db, "workspaceMembers", `${workspaceId}_${uid}`),
+      {
+        uid,
+        workspaceId,
+        role: "member",
+        joinedAt: serverTimestamp(),
+        lastSeenActivityAt: serverTimestamp(),
+        joinedVia: proof.type,
+        displayName: name,
+      }
+    );
+  } catch (err) {
+    await deleteJoinProof(workspaceId, uid);
+    throw err;
+  }
+
+  await deleteJoinProof(workspaceId, uid);
+
+  try {
+    await setDoc(
+      doc(db, "users", uid),
+      { defaultWorkspaceId: workspaceId },
+      { merge: true }
+    );
+  } catch {}
 }
 
 export async function getWorkspaceMembers(
@@ -171,39 +250,37 @@ export async function getWorkspaceMembers(
 
   if (membersSnap.empty) return [];
 
-  const results = await Promise.all(
-    membersSnap.docs.map(async (m) => {
-      const data = m.data();
-      const uid = data.uid as string;
-      let name = "";
-      let email = "";
-      try {
-        const userSnap = await getDoc(doc(db, "users", uid));
-        if (userSnap.exists()) {
-          name = userSnap.data().fullName || "";
-          email = userSnap.data().email || "";
-        }
-      } catch {}
-      return {
-        uid,
-        name: displayName(name, email),
-        email,
-        role: (data.role ?? "member") as "owner" | "admin" | "member",
-        joinedAt: data.joinedAt?.toMillis?.() ?? 0,
-      } as WorkspaceMember;
-    })
-  );
-
-  return results;
+  return membersSnap.docs.map((m) => {
+    const data = m.data();
+    const uid = data.uid as string;
+    const display =
+      (data.displayName as string | undefined)?.trim() || "Member";
+    return {
+      uid,
+      name: display,
+      displayName: display,
+      email: "",
+      role: (data.role ?? "member") as "owner" | "admin" | "member",
+      joinedAt: data.joinedAt?.toMillis?.() ?? 0,
+    } as WorkspaceMember;
+  });
 }
 
 export async function renameWorkspace(
   workspaceId: string,
   newName: string
 ): Promise<void> {
-  await updateDoc(doc(db, "workspaces", workspaceId), {
-    name: newName.trim(),
-  });
+  const trimmed = newName.trim();
+  const wsSnap = await getDoc(doc(db, "workspaces", workspaceId));
+  if (!wsSnap.exists()) throw new Error("Workspace not found");
+  const code = wsSnap.data().workspaceCode as string;
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, "workspaces", workspaceId), { name: trimmed });
+  if (code) {
+    batch.update(doc(db, "workspaceCodes", code), { workspaceName: trimmed });
+  }
+  await batch.commit();
 }
 
 export async function removeMemberFromWorkspace(
@@ -211,6 +288,28 @@ export async function removeMemberFromWorkspace(
   uid: string
 ): Promise<void> {
   await deleteDoc(doc(db, "workspaceMembers", `${workspaceId}_${uid}`));
+}
+
+export async function syncPublicProfile(
+  uid: string,
+  fullName: string
+): Promise<void> {
+  await setDoc(
+    doc(db, "publicProfiles", uid),
+    { fullName: fullName.trim().slice(0, 100), updatedAt: serverTimestamp() },
+    { merge: true }
+  );
+}
+
+export async function syncDisplayNameAcrossMemberships(
+  uid: string,
+  displayName: string
+): Promise<void> {
+  const snap = await getDocs(
+    query(collection(db, "workspaceMembers"), where("uid", "==", uid))
+  );
+  const name = (displayName || "Member").trim().slice(0, 100) || "Member";
+  await Promise.all(snap.docs.map((m) => updateDoc(m.ref, { displayName: name })));
 }
 
 // ---------- Activity ----------
@@ -288,10 +387,9 @@ export async function markActivitySeen(
   workspaceId: string,
   uid: string
 ): Promise<void> {
-  await setDoc(
+  await updateDoc(
     doc(db, "workspaceMembers", `${workspaceId}_${uid}`),
-    { lastSeenActivityAt: serverTimestamp() },
-    { merge: true }
+    { lastSeenActivityAt: serverTimestamp() }
   );
 }
 
@@ -591,7 +689,7 @@ export async function loadTaskComments(
     const data = d.data();
     return {
       id: d.id,
-      taskId: taskId,
+      taskId,
       text: data.text ?? "",
       createdBy: data.createdBy ?? "",
       createdByName: data.createdByName ?? "Member",
@@ -631,41 +729,33 @@ export async function addTaskComment(
 
 // ---------- Invites ----------
 
-function generateInviteToken(): string {
-  const chars =
-    "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-  let token = "";
-  for (let i = 0; i < 24; i++) {
-    token += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return token;
-}
-
 export async function createInvite(params: {
   workspaceId: string;
+  workspaceName: string;
   workspaceCode: string;
   createdBy: string;
   createdByName: string;
   expiresInDays?: number;
 }): Promise<Invite> {
   const token = generateInviteToken();
-  const expiresInDays = params.expiresInDays ?? 7;
+  const days = params.expiresInDays ?? 7;
   const expiresAt = new Date();
-  expiresAt.setDate(expiresAt.getDate() + expiresInDays);
+  expiresAt.setDate(expiresAt.getDate() + days);
 
-  const ref = await addDoc(collection(db, "invites"), {
+  await setDoc(doc(db, "invites", token), {
     workspaceId: params.workspaceId,
+    workspaceName: params.workspaceName,
     workspaceCode: params.workspaceCode,
     token,
     createdBy: params.createdBy,
     createdByName: params.createdByName,
     createdAt: serverTimestamp(),
-    expiresAt: expiresAt.toISOString(),
+    expiresAt: Timestamp.fromDate(expiresAt),
     revoked: false,
   });
 
   return {
-    id: ref.id,
+    id: token,
     workspaceId: params.workspaceId,
     workspaceCode: params.workspaceCode,
     token,
@@ -681,28 +771,23 @@ export async function findInviteByToken(
   token: string
 ): Promise<Invite | null> {
   if (!token) return null;
-
-  const snap = await getDocs(
-    query(collection(db, "invites"), where("token", "==", token))
-  );
-
-  if (snap.empty) return null;
-  const docSnap = snap.docs[0];
-  const data = docSnap.data();
+  const snap = await getDoc(doc(db, "invites", token));
+  if (!snap.exists()) return null;
+  const data = snap.data();
 
   return {
-    id: docSnap.id,
+    id: snap.id,
     workspaceId: data.workspaceId,
-    workspaceCode: data.workspaceCode,
-    token: data.token,
+    workspaceCode: data.workspaceCode ?? "",
+    token: data.token ?? token,
     createdBy: data.createdBy ?? "",
     createdByName: data.createdByName ?? "Member",
     createdAt: data.createdAt?.toMillis?.() ?? 0,
-    expiresAt: data.expiresAt ?? "",
+    expiresAt: data.expiresAt?.toDate?.().toISOString?.() ?? "",
     revoked: Boolean(data.revoked),
   };
 }
 
-export async function revokeInvite(inviteId: string): Promise<void> {
-  await updateDoc(doc(db, "invites", inviteId), { revoked: true });
+export async function revokeInvite(token: string): Promise<void> {
+  await updateDoc(doc(db, "invites", token), { revoked: true });
 }

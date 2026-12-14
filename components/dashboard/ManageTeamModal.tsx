@@ -47,7 +47,6 @@ export function ManageTeamModal({
   const [removingUid, setRemovingUid] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [copiedCode, setCopiedCode] = useState(false);
-
   const [inviteLink, setInviteLink] = useState("");
   const [generating, setGenerating] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -108,6 +107,7 @@ export function ManageTeamModal({
     try {
       const invite = await createInvite({
         workspaceId,
+        workspaceName,
         workspaceCode,
         createdBy: currentUid,
         createdByName: currentName,
@@ -115,7 +115,7 @@ export function ManageTeamModal({
       const base =
         typeof window !== "undefined"
           ? window.location.origin
-          : "https://momentum.app";
+          : "https://momentum-1b4b0.web.app";
       setInviteLink(`${base}/invite/${invite.token}`);
     } catch {
       setError("Could not generate invite link.");
@@ -289,11 +289,6 @@ export function ManageTeamModal({
                             </span>
                           )}
                         </p>
-                        {m.email && (
-                          <p className="truncate text-xs text-[var(--muted)]">
-                            {m.email}
-                          </p>
-                        )}
                       </div>
                       {canRemove && (
                         <button
