@@ -110,11 +110,11 @@ export default function Header() {
                 </p>
 
                 <Link
-                  href="/dashboard"
+                  href="/create-account"
                   onClick={() => setIsOpen(false)}
                   className="flex items-center justify-between rounded-full bg-[var(--deep-blue)] px-6 py-4 text-sm font-medium text-white"
                 >
-                  Open Dashboard
+                  Signup
                   <ArrowUpRight size={18} />
                 </Link>
               </div>

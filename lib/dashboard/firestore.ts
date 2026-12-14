@@ -8,7 +8,6 @@ import {
   limit as firestoreLimit,
   orderBy,
   query,
-  serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
@@ -90,7 +89,9 @@ export async function createWorkspace(params: {
 }): Promise<Workspace> {
   const code = generateWorkspaceCode(params.name);
   const wsRef = doc(collection(db, "workspaces"));
-  const displayName = (params.ownerName || "Member").trim().slice(0, 100) || "Member";
+  const displayName =
+    (params.ownerName || "Member").trim().slice(0, 100) || "Member";
+  const now = Timestamp.now();
 
   const batch = writeBatch(db);
 
@@ -100,13 +101,13 @@ export async function createWorkspace(params: {
     ownerId: params.ownerId,
     workspaceCode: code,
     teamSize: params.teamSize ?? null,
-    createdAt: serverTimestamp(),
+    createdAt: now,
   });
 
   batch.set(doc(db, "workspaceCodes", code), {
     workspaceId: wsRef.id,
     workspaceName: params.name,
-    createdAt: serverTimestamp(),
+    createdAt: now,
   });
 
   batch.set(
@@ -115,8 +116,8 @@ export async function createWorkspace(params: {
       uid: params.ownerId,
       workspaceId: wsRef.id,
       role: "owner",
-      joinedAt: serverTimestamp(),
-      lastSeenActivityAt: serverTimestamp(),
+      joinedAt: now,
+      lastSeenActivityAt: now,
       joinedVia: "creator",
       displayName,
     }
@@ -137,7 +138,7 @@ export async function createWorkspace(params: {
     ownerId: params.ownerId,
     workspaceCode: code,
     teamSize: params.teamSize,
-    createdAt: Date.now(),
+    createdAt: now.toMillis(),
   };
 }
 
@@ -169,13 +170,14 @@ async function writeJoinProof(
     | { type: "code"; code: string }
     | { type: "invite"; token: string }
 ): Promise<void> {
+  const now = Timestamp.now();
   if (proof.type === "code") {
     await setDoc(doc(db, "joinProofs", `${workspaceId}_${uid}`), {
       uid,
       workspaceId,
       joinedVia: "code",
       proofCode: proof.code,
-      createdAt: serverTimestamp(),
+      createdAt: now,
     });
   } else {
     await setDoc(doc(db, "joinProofs", `${workspaceId}_${uid}`), {
@@ -183,7 +185,7 @@ async function writeJoinProof(
       workspaceId,
       joinedVia: "invite",
       proofToken: proof.token,
-      createdAt: serverTimestamp(),
+      createdAt: now,
     });
   }
 }
@@ -206,6 +208,7 @@ export async function joinWorkspace(
   displayName: string
 ): Promise<void> {
   const name = (displayName || "Member").trim().slice(0, 100) || "Member";
+  const now = Timestamp.now();
 
   await writeJoinProof(workspaceId, uid, proof);
 
@@ -216,8 +219,8 @@ export async function joinWorkspace(
         uid,
         workspaceId,
         role: "member",
-        joinedAt: serverTimestamp(),
-        lastSeenActivityAt: serverTimestamp(),
+        joinedAt: now,
+        lastSeenActivityAt: now,
         joinedVia: proof.type,
         displayName: name,
       }
@@ -296,7 +299,10 @@ export async function syncPublicProfile(
 ): Promise<void> {
   await setDoc(
     doc(db, "publicProfiles", uid),
-    { fullName: fullName.trim().slice(0, 100), updatedAt: serverTimestamp() },
+    {
+      fullName: fullName.trim().slice(0, 100),
+      updatedAt: Timestamp.now(),
+    },
     { merge: true }
   );
 }
@@ -364,7 +370,7 @@ export async function logActivity(
     targetId: entry.targetId,
     targetTitle: entry.targetTitle,
     meta: entry.meta ?? null,
-    createdAt: serverTimestamp(),
+    createdAt: Timestamp.now(),
   });
 }
 
@@ -389,7 +395,7 @@ export async function markActivitySeen(
 ): Promise<void> {
   await updateDoc(
     doc(db, "workspaceMembers", `${workspaceId}_${uid}`),
-    { lastSeenActivityAt: serverTimestamp() }
+    { lastSeenActivityAt: Timestamp.now() }
   );
 }
 
@@ -431,6 +437,7 @@ export async function addTaskToWorkspace(
   },
   uid: string
 ): Promise<Task> {
+  const now = Timestamp.now();
   const ref = await addDoc(
     collection(db, "workspaces", workspaceId, "tasks"),
     {
@@ -443,7 +450,7 @@ export async function addTaskToWorkspace(
       seenBy: [],
       recurrence: task.recurrence ?? "none",
       status: "todo",
-      createdAt: serverTimestamp(),
+      createdAt: now,
     }
   );
 
@@ -456,7 +463,7 @@ export async function addTaskToWorkspace(
     createdBy: uid,
     assignedTo: undefined,
     seenBy: [],
-    createdAt: Date.now(),
+    createdAt: now.toMillis(),
     completedAt: undefined,
     recurrence: task.recurrence ?? "none",
     status: "todo",
@@ -489,7 +496,7 @@ export async function updateTaskStatus(
   const patch: Record<string, unknown> = { status };
   if (status === "done") {
     patch.done = true;
-    patch.completedAt = serverTimestamp();
+    patch.completedAt = Timestamp.now();
   } else {
     patch.done = false;
     patch.completedAt = null;
@@ -558,6 +565,7 @@ export async function addReminderToWorkspace(
   reminder: { title: string; at: string; recurrence?: Recurrence },
   uid: string
 ): Promise<Reminder> {
+  const now = Timestamp.now();
   const ref = await addDoc(
     collection(db, "workspaces", workspaceId, "reminders"),
     {
@@ -567,7 +575,7 @@ export async function addReminderToWorkspace(
       createdBy: uid,
       recurrence: reminder.recurrence ?? "none",
       assignedTo: null,
-      createdAt: serverTimestamp(),
+      createdAt: now,
     }
   );
 
@@ -639,10 +647,11 @@ export async function addNoteToWorkspace(
   note: { title: string; body: string },
   uid: string
 ): Promise<Note> {
+  const now = Timestamp.now();
   const ref = await addDoc(collection(db, "workspaces", workspaceId, "notes"), {
     title: note.title,
     body: note.body,
-    updatedAt: serverTimestamp(),
+    updatedAt: now,
     createdBy: uid,
     pinned: false,
   });
@@ -651,7 +660,7 @@ export async function addNoteToWorkspace(
     id: ref.id,
     title: note.title,
     body: note.body,
-    updatedAt: new Date().toISOString(),
+    updatedAt: now.toDate().toISOString(),
     createdBy: uid,
     pinned: false,
   };
@@ -664,7 +673,7 @@ export async function updateNoteInWorkspace(
 ): Promise<void> {
   await updateDoc(doc(db, "workspaces", workspaceId, "notes", noteId), {
     ...patch,
-    updatedAt: serverTimestamp(),
+    updatedAt: Timestamp.now(),
   });
 }
 
@@ -707,13 +716,14 @@ export async function addTaskComment(
   uid: string,
   userName: string
 ): Promise<TaskComment> {
+  const now = Timestamp.now();
   const ref = await addDoc(
     collection(db, "workspaces", workspaceId, "tasks", taskId, "comments"),
     {
       text,
       createdBy: uid,
       createdByName: userName,
-      createdAt: serverTimestamp(),
+      createdAt: now,
     }
   );
 
@@ -723,7 +733,7 @@ export async function addTaskComment(
     text,
     createdBy: uid,
     createdByName: userName,
-    createdAt: Date.now(),
+    createdAt: now.toMillis(),
   };
 }
 
@@ -741,6 +751,8 @@ export async function createInvite(params: {
   const days = params.expiresInDays ?? 7;
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + days);
+  const now = Timestamp.now();
+  const expiresTimestamp = Timestamp.fromDate(expiresAt);
 
   await setDoc(doc(db, "invites", token), {
     workspaceId: params.workspaceId,
@@ -749,8 +761,8 @@ export async function createInvite(params: {
     token,
     createdBy: params.createdBy,
     createdByName: params.createdByName,
-    createdAt: serverTimestamp(),
-    expiresAt: Timestamp.fromDate(expiresAt),
+    createdAt: now,
+    expiresAt: expiresTimestamp,
     revoked: false,
   });
 
@@ -761,7 +773,7 @@ export async function createInvite(params: {
     token,
     createdBy: params.createdBy,
     createdByName: params.createdByName,
-    createdAt: Date.now(),
+    createdAt: now.toMillis(),
     expiresAt: expiresAt.toISOString(),
     revoked: false,
   };
