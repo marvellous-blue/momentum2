@@ -28,12 +28,14 @@
       "src": "/screenshots/pwa-wide.png",
       "type": "image/png",
       "form_factor": "wide",
-      "label": "Your daily overview"
+      "label": "Your daily overview",
+      "sizes": "2560x1440"
     },
     {
       "src": "/screenshots/pwa-mobile.png",
       "type": "image/png",
-      "label": "Momentum on your phone"
+      "label": "Momentum on your phone",
+      "sizes": "1170x2532"
     }
   ]
 }
