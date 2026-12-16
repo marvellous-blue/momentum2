@@ -5,6 +5,8 @@ import { ArrowRight, X } from "lucide-react";
 import type { Workspace } from "@/lib/dashboard/types";
 import { findWorkspaceByCode, joinWorkspace } from "@/lib/dashboard/firestore";
 
+const JOIN_TIMEOUT_MS = 15000;
+
 export function JoinWorkspaceForm({
   uid,
   myName,
@@ -40,7 +42,8 @@ export function JoinWorkspaceForm({
         return;
       }
       setFound(ws);
-    } catch {
+    } catch (err) {
+      console.error("findWorkspaceByCode failed:", err);
       setError("Could not search for the workspace. Try again.");
     } finally {
       setBusy(false);
@@ -52,21 +55,37 @@ export function JoinWorkspaceForm({
     setBusy(true);
     setError("");
     try {
-      await joinWorkspace(
-        uid,
-        found.id,
-        { type: "code", code: found.workspaceCode },
-        myName
-      );
+      // If Firestore never answers, show a message instead of freezing.
+      await Promise.race([
+        joinWorkspace(
+          uid,
+          found.id,
+          { type: "code", code: found.workspaceCode },
+          myName
+        ),
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error("join-timeout")),
+            JOIN_TIMEOUT_MS
+          )
+        ),
+      ]);
       onJoined(found);
+      setBusy(false);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Could not join the workspace.";
-      setError(
-        msg.includes("permission-denied")
-          ? "You don't have permission to join this workspace."
-          : "Could not join the workspace. Try again."
-      );
+      console.error("joinWorkspace failed:", err);
+      const code = (err as { code?: string })?.code ?? "";
+      const msg = err instanceof Error ? err.message : "";
+
+      if (code === "permission-denied") {
+        setError("You don't have permission to join this workspace.");
+      } else if (msg === "join-timeout") {
+        setError(
+          "Joining is taking too long. Check your connection, turn off any ad blocker, and try again."
+        );
+      } else {
+        setError(`Could not join the workspace. ${code || msg}`.trim());
+      }
       setBusy(false);
     }
   }

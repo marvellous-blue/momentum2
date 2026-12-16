@@ -14,7 +14,7 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import type {
   ActivityEntry,
   ActivityType,
@@ -30,6 +30,25 @@ import type {
   WorkspaceMember,
   WorkspaceType,
 } from "./types";
+
+// Asks the server to send a push notification. Never blocks or breaks the app
+// if it fails: the task action itself has already succeeded.
+async function notifyEvent(body: Record<string, unknown>): Promise<void> {
+  try {
+    const user = auth.currentUser;
+    if (!user) return;
+    const idToken = await user.getIdToken();
+    await fetch("/api/notify", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(body),
+      keepalive: true,
+    });
+  } catch {}
+}
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -213,6 +232,8 @@ export async function joinWorkspace(
   await writeJoinProof(workspaceId, uid, proof);
 
   try {
+    // The security rules require the member document to carry the same proof
+    // (proofCode for code joins, proofToken for invite joins).
     await setDoc(
       doc(db, "workspaceMembers", `${workspaceId}_${uid}`),
       {
@@ -223,6 +244,9 @@ export async function joinWorkspace(
         lastSeenActivityAt: now,
         joinedVia: proof.type,
         displayName: name,
+        ...(proof.type === "code"
+          ? { proofCode: proof.code }
+          : { proofToken: proof.token }),
       }
     );
   } catch (err) {
@@ -508,7 +532,33 @@ export async function deleteTaskFromWorkspace(
   workspaceId: string,
   taskId: string
 ): Promise<void> {
-  await deleteDoc(doc(db, "workspaces", workspaceId, "tasks", taskId));
+  const ref = doc(db, "workspaces", workspaceId, "tasks", taskId);
+
+  // Remember who should hear about it before the task disappears.
+  let info: { title: string; recipients: string[] } | null = null;
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const d = snap.data();
+      info = {
+        title: String(d.title ?? ""),
+        recipients: [d.createdBy, d.assignedTo].filter(
+          (x): x is string => typeof x === "string" && x.length > 0
+        ),
+      };
+    }
+  } catch {}
+
+  await deleteDoc(ref);
+
+  if (info && info.recipients.length > 0) {
+    void notifyEvent({
+      type: "task_deleted",
+      workspaceId,
+      taskTitle: info.title,
+      recipients: info.recipients,
+    });
+  }
 }
 
 export async function assignTaskInWorkspace(
@@ -520,6 +570,10 @@ export async function assignTaskInWorkspace(
     assignedTo,
     seenBy: [],
   });
+
+  if (assignedTo) {
+    void notifyEvent({ type: "task_assigned", workspaceId, taskId });
+  }
 }
 
 export async function markTaskSeen(

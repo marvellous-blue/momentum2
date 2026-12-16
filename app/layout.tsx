@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import PushSetup from "@/components/PushSetup";
 
 import localFont from "next/font/local";
 
@@ -52,6 +53,7 @@ export default function RootLayout({
         className={`${instrumentSerif.variable} ${spaceGrotesk.variable}`}
       >
         <Header />
+        <PushSetup />
         <main>{children}</main>
         <Footer />
       </body>
