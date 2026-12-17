@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Plus, Star, X } from "lucide-react";
+import { Check, Plus, Star, X } from "lucide-react";
 
 type Testimonial = {
   id: string;
@@ -11,6 +11,7 @@ type Testimonial = {
   rating: number;
 };
 
+// Shown until the first approved testimonial exists in Firestore.
 const seed: Testimonial[] = [
   {
     id: "seed-1",
@@ -38,25 +39,7 @@ const seed: Testimonial[] = [
   },
 ];
 
-const STORAGE_KEY = "momentum-testimonials";
 const MAX_QUOTE = 280;
-
-/* ------------------------------------------------------------------
-   Storage layer. Right now testimonials are saved in this browser only.
-   When you add a database, replace just these two functions with calls
-   to your API (e.g. fetch("/api/testimonials")). Nothing else changes.
-------------------------------------------------------------------- */
-async function loadAdded(): Promise<Testimonial[]> {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
-  } catch {
-    return [];
-  }
-}
-
-async function saveAdded(list: Testimonial[]): Promise<void> {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-}
 
 function Stars({ value }: { value: number }) {
   return (
@@ -74,63 +57,70 @@ function Stars({ value }: { value: number }) {
 }
 
 export default function Testimonials() {
-  const [added, setAdded] = useState<Testimonial[]>([]);
+  const [items, setItems] = useState<Testimonial[]>(seed);
   const [open, setOpen] = useState(false);
-  const [newestId, setNewestId] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
   const [quote, setQuote] = useState("");
   const [rating, setRating] = useState(5);
+  const [website, setWebsite] = useState(""); // hidden spam trap
   const [error, setError] = useState("");
 
   useEffect(() => {
-    loadAdded().then(setAdded);
+    let cancelled = false;
+    fetch("/api/testimonials")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data || !Array.isArray(data.testimonials)) return;
+        if (data.testimonials.length > 0) setItems(data.testimonials);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const cleanQuote = quote.trim();
-    const cleanName = name.trim();
+    if (submitting) return;
 
-    if (!cleanName) return setError("Add your name so people know who said it.");
-    if (cleanQuote.length < 20)
+    if (!name.trim()) return setError("Add your name so people know who said it.");
+    if (quote.trim().length < 20)
       return setError("Write at least a sentence (20 characters) about your experience.");
 
-    const entry: Testimonial = {
-      id: crypto.randomUUID(),
-      quote: cleanQuote,
-      name: cleanName,
-      role: role.trim() || "Momentum user",
-      rating,
-    };
-
-    const next = [entry, ...added];
-    setAdded(next);
-    setNewestId(entry.id);
-    await saveAdded(next);
-
-    setName("");
-    setRole("");
-    setQuote("");
-    setRating(5);
+    setSubmitting(true);
     setError("");
-    setOpen(false);
+    try {
+      const res = await fetch("/api/testimonials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, role, quote, rating, website }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error || "Could not send your testimonial. Please try again.");
+      }
+      setName("");
+      setRole("");
+      setQuote("");
+      setRating(5);
+      setOpen(false);
+      setSent(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
-  async function remove(id: string) {
-    const next = added.filter((t) => t.id !== id);
-    setAdded(next);
-    await saveAdded(next);
-  }
-
-  const all = [...added, ...seed];
   const field =
     "mt-1.5 w-full rounded-xl border border-[var(--deep-blue)]/15 bg-white px-4 py-3 text-sm text-[var(--ink)] placeholder:text-[var(--muted)]/60";
 
   return (
     <div className="columns-1 gap-5 md:columns-2 lg:columns-3">
-      {/* Add-yours card sits first in the wall */}
       <div className="mb-5 break-inside-avoid">
         {open ? (
           <form
@@ -173,6 +163,19 @@ export default function Testimonials() {
               />
             </label>
 
+            {/* Spam trap: real people never see or fill this in. */}
+            <div className="hidden" aria-hidden="true">
+              <label>
+                Website
+                <input
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                />
+              </label>
+            </div>
+
             <div className="mt-4">
               <p className="text-sm font-medium text-[var(--deep-blue)]">Your rating</p>
               <div className="mt-2 flex gap-1.5">
@@ -213,11 +216,31 @@ export default function Testimonials() {
 
             <button
               type="submit"
-              className="mt-5 w-full rounded-full bg-[var(--deep-blue)] px-6 py-3.5 text-sm font-semibold text-white hover:bg-[var(--ink)]"
+              disabled={submitting}
+              className="mt-5 w-full rounded-full bg-[var(--deep-blue)] px-6 py-3.5 text-sm font-semibold text-white hover:bg-[var(--ink)] disabled:opacity-60"
             >
-              Add my testimonial
+              {submitting ? "Sending…" : "Send my testimonial"}
             </button>
           </form>
+        ) : sent ? (
+          <div className="swap rounded-2xl border border-[var(--teal)]/40 bg-[var(--mint)]/25 p-6">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--deep-blue)] text-white">
+              <Check size={18} />
+            </span>
+            <h3 className="font-display mt-5 text-2xl leading-snug text-[var(--deep-blue)]">
+              Thank you!
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
+              Your testimonial has been sent. It will appear here once it has been reviewed.
+            </p>
+            <button
+              type="button"
+              onClick={() => setSent(false)}
+              className="mt-4 text-sm font-semibold text-[var(--teal)] hover:underline"
+            >
+              Add another
+            </button>
+          </div>
         ) : (
           <button
             type="button"
@@ -231,48 +254,32 @@ export default function Testimonials() {
               Used Momentum? Add your testimonial.
             </span>
             <span className="mt-2 text-sm leading-6 text-[var(--muted)]">
-              Two minutes, and it appears on this wall straight away.
+              Two minutes. We review each one before it goes on this wall.
             </span>
           </button>
         )}
       </div>
 
-      {all.map((t) => {
-        const mine = added.some((a) => a.id === t.id);
-        return (
-          <figure
-            key={t.id}
-            className={`mb-5 break-inside-avoid rounded-2xl border bg-white p-6 ${
-              t.id === newestId
-                ? "swap border-[var(--teal)]"
-                : "border-[var(--deep-blue)]/10"
-            }`}
-          >
-            <Stars value={t.rating} />
-            <blockquote className="mt-4 text-base leading-7 text-[var(--ink)]">
-              &ldquo;{t.quote}&rdquo;
-            </blockquote>
-            <figcaption className="mt-6 flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--teal)]/10 text-sm font-semibold text-[var(--teal)]">
-                {t.name.charAt(0).toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-[var(--deep-blue)]">{t.name}</p>
-                <p className="truncate text-xs text-[var(--muted)]">{t.role}</p>
-              </div>
-              {mine && (
-                <button
-                  type="button"
-                  onClick={() => remove(t.id)}
-                  className="ml-auto rounded-full px-3 py-1 text-xs text-[var(--muted)] hover:bg-[var(--cream)] hover:text-[var(--deep-blue)]"
-                >
-                  Remove
-                </button>
-              )}
-            </figcaption>
-          </figure>
-        );
-      })}
+      {items.map((t) => (
+        <figure
+          key={t.id}
+          className="mb-5 break-inside-avoid rounded-2xl border border-[var(--deep-blue)]/10 bg-white p-6"
+        >
+          <Stars value={t.rating} />
+          <blockquote className="mt-4 text-base leading-7 text-[var(--ink)]">
+            &ldquo;{t.quote}&rdquo;
+          </blockquote>
+          <figcaption className="mt-6 flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--teal)]/10 text-sm font-semibold text-[var(--teal)]">
+              {t.name.charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-[var(--deep-blue)]">{t.name}</p>
+              <p className="truncate text-xs text-[var(--muted)]">{t.role}</p>
+            </div>
+          </figcaption>
+        </figure>
+      ))}
     </div>
   );
 }

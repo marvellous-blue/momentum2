@@ -1099,7 +1099,19 @@ export default function DashboardPage() {
               <AssistantSection
                 tasks={tasks}
                 nextTask={nextTask}
+                notes={notes}
+                reminders={reminders}
+                members={members}
+                isTeam={isTeam}
+                isOwner={isOwner}
                 onAddTask={handleAddTask}
+                onToggleTask={handleToggleTask}
+                onDeleteTask={handleDeleteTask}
+                onAssignTask={handleAssignTask}
+                onAddReminder={handleAddReminder}
+                onToggleReminder={handleToggleReminder}
+                onDeleteReminder={handleDeleteReminder}
+                onAssignReminder={handleAssignReminder}
                 onAddNote={handleAddNote}
                 onGoToReminders={() => changeSection("Reminders")}
               />

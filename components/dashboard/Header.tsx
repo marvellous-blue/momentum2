@@ -30,7 +30,7 @@ export function Header({
   isTeam: boolean;
 }) {
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--deep-blue)]/10 bg-[var(--white)]/95 px-4 py-4 backdrop-blur sm:px-7 lg:px-10">
+    <header className="sticky top-0 z-30 border-b border-[var(--deep-blue)]/10 bg-[var(--white)] px-4 py-4 backdrop-blur sm:px-7 lg:px-10">
       <div className="flex items-center justify-between gap-3">
 
         <div className="flex items-center gap-3 lg:hidden">
@@ -95,7 +95,7 @@ export function Header({
         <p className="text-lg text-[var(--muted)] lg:text-lg">
           {fullName ? `Welcome, ${fullName}` : "Your workspace"}
         </p>
-        <h1 className="mt-1 text-2xl font-semibold">{pageTitles[section]}</h1>
+        <h1 className="mt-1 text-sm font-semibold">{pageTitles[section]}</h1>
       </div>
     </header>
   );
